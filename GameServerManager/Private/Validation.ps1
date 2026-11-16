@@ -110,3 +110,22 @@ function Resolve-GsmPortMapping {
     if ($conflicts.Count) { throw ($conflicts -join '; ') }
     @($mappings)
 }
+
+function Get-GsmConsolePrefix {
+    <#
+    .SYNOPSIS
+        Returns the docker exec command prefix (e.g. 'rcon-cli') or $null when the game has no exec console.
+    #>
+    param([Parameter(Mandatory)]$GameProfile)
+    if (-not $GameProfile.PSObject.Properties['Console'] -or -not $GameProfile.Console) { return $null }
+    if ($GameProfile.Console.Method -ne 'Exec') { return $null }
+    , [string[]]@($GameProfile.Console.Command)
+}
+
+function Get-GsmProfileCommand {
+    param([Parameter(Mandatory)]$GameProfile, [Parameter(Mandatory)][string]$Key)
+    if ($null -eq (Get-GsmConsolePrefix -GameProfile $GameProfile)) { return $null }
+    if (-not $GameProfile.PSObject.Properties['Commands'] -or -not $GameProfile.Commands) { return $null }
+    if (-not $GameProfile.Commands.ContainsKey($Key)) { return $null }
+    $GameProfile.Commands[$Key]
+}

@@ -30,9 +30,11 @@
     # Commands are sent with: docker exec <container> rcon-cli <command>
     Console      = @{ Method = 'Exec'; Command = @('rcon-cli') }
     Commands     = @{
-        Save = 'save-all'
-        Say  = 'say {0}'
-        Kick = 'kick {0}'
-        Give = 'give {0} {1} {2}'
+        Save    = 'save-all flush'
+        SaveOff = 'save-off'
+        SaveOn  = 'save-on'
+        Say     = 'say {0}'
+        Kick    = 'kick {0}'
+        Give    = 'give {0} {1} {2}'
     }
 }

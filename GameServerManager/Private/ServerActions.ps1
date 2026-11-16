@@ -31,7 +31,10 @@ function Invoke-GsmServerAction {
             if ($r.Success) {
                 $rec.DesiredState = if ($Action -eq 'Start') { 'Running' } else { 'Stopped' }
                 if ($Action -eq 'Start') { $rec.LastStartedBy = $StartedBy }
-                if ($Action -eq 'Start' -and $StartedBy -eq 'user') { $rec.RestartAttempts = @(); $rec.LastRecoveredAt = $null }
+                if ($Action -eq 'Start' -and $StartedBy -eq 'user') {
+                    # A manual start clears the crash history.
+                    $rec.RestartAttempts = @(); $rec.LastRecoveredAt = $null; $rec.RecoveryFailed = $false
+                }
                 Save-GsmServerRecord -Record $rec
                 Write-GsmLog -Message "Server '$($rec.Name)': $Action gelukt" -HostName $r.Host -Server $rec.Name -Action "${Action}Server" -Result 'Success'
             }

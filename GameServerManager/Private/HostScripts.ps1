@@ -145,3 +145,11 @@ $script:HostScript.Health = {
     }
     [pscustomobject]@{ Exists = $true; Running = [bool]$state.Running; Ready = $ready; ExitCode = [int]$state.ExitCode }
 }
+
+# Runs a console command inside the container, e.g. docker exec gsm-x rcon-cli save-all
+$script:HostScript.ExecCommand = {
+    param([string]$Container, [string[]]$Prefix, [string]$Command)
+    $out = & docker exec $Container @Prefix $Command 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Commando '$Command' mislukt: $(($out | Out-String).Trim())" }
+    ($out | Out-String).Trim()
+}

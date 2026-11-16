@@ -120,8 +120,13 @@ function New-GameServer {
             Backup          = [ordered]@{ IntervalMinutes = $BackupIntervalMinutes; Retention = $BackupRetention }
             DesiredState    = 'Stopped'
             RestartAttempts = @()
+            RecoveryFailed  = $false
             LastRecoveredAt = $null
             LastStartedBy   = $null
+            LastSaveAt      = $null
+            LastBackup      = $null
+            LastMonitorStatus = $null
+            ReadyForStart   = $null
             CreatedAt       = (Get-Date).ToString('o')
             CreatedBy       = Get-GsmAuditUser
         }

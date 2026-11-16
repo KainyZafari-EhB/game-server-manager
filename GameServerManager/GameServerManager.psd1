@@ -15,7 +15,7 @@
         'Get-GameProfile'
         # Servers
         'New-GameServer', 'Get-GameServer', 'Start-GameServer', 'Stop-GameServer', 'Remove-GameServer',
-        'Test-GameServerHealth'
+        'Test-GameServerHealth', 'Send-GameServerCommand', 'Save-GameServer'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()

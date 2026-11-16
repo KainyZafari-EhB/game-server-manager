@@ -4,6 +4,20 @@
 function Get-GsmContainerName { param([string]$Name) "gsm-$Name" }
 function Get-GsmVolumeName { param([string]$Name) "gsm-$Name-data" }
 
+# Fields added in later versions get these defaults when an older server file is read.
+$script:ServerRecordDefaults = [ordered]@{
+    AutosaveMinutes   = 0
+    Backup            = $null
+    RestartAttempts   = @()
+    RecoveryFailed    = $false
+    LastRecoveredAt   = $null
+    LastStartedBy     = $null
+    LastSaveAt        = $null
+    LastBackup        = $null
+    LastMonitorStatus = $null
+    ReadyForStart     = $null
+}
+
 function Get-GsmServerRecord {
     [CmdletBinding()]
     param([string]$Name)
@@ -17,7 +31,16 @@ function Get-GsmServerRecord {
     }
     foreach ($file in $files) {
         try {
-            Get-Content -Path $file.FullName -Raw | ConvertFrom-Json
+            $rec = Get-Content -Path $file.FullName -Raw | ConvertFrom-Json
+            foreach ($key in $script:ServerRecordDefaults.Keys) {
+                if (-not $rec.PSObject.Properties[$key]) {
+                    $rec | Add-Member -NotePropertyName $key -NotePropertyValue $script:ServerRecordDefaults[$key]
+                }
+            }
+            if ($null -eq $rec.Backup) {
+                $rec.Backup = [pscustomobject]@{ IntervalMinutes = 0; Retention = 7 }
+            }
+            $rec
         }
         catch {
             Write-GsmLog -Level ERROR -Message "Serverbestand '$($file.Name)' is ongeldig: $($_.Exception.Message)" -Action 'ReadServerRecord' -Result 'Failed'
@@ -55,8 +78,7 @@ function Get-GsmServerStatus {
     if (-not $HostReachable) { return 'Unknown' }
     if ($null -eq $Container) { return 'Missing' }
     if ($Container.Running) {
-        if ($Record.PSObject.Properties['LastRecoveredAt'] -and $Record.LastRecoveredAt -and
-            $Record.PSObject.Properties['LastStartedBy'] -and $Record.LastStartedBy -eq 'monitor') {
+        if ($Record.PSObject.Properties['LastStartedBy'] -and $Record.LastStartedBy -eq 'monitor') {
             return 'Recovered'
         }
         return 'Running'
