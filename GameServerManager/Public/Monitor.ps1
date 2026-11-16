@@ -85,6 +85,7 @@ function Invoke-GameServerMonitor {
         if ($d.Status -eq 'Healthy' -and $state) { $rec.ReadyForStart = $state.StartedAt }
         $rec.LastMonitorStatus = $d.Status
         Save-GsmServerRecord -Record $rec
+        Write-GsmStatusSample -HostName $rec.Host -Server $rec.Name -Status $d.Status
 
         [pscustomobject]@{
             PSTypeName = 'Gsm.MonitorResult'

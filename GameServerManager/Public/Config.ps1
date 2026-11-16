@@ -10,7 +10,7 @@ function Initialize-GsmConfig {
     param()
 
     $root = Get-GsmConfigRoot
-    foreach ($dir in $root, (Join-Path $root 'servers'), (Join-Path $root 'logs'), (Join-Path $root 'profiles')) {
+    foreach ($dir in $root, (Join-Path $root 'servers'), (Join-Path $root 'logs'), (Join-Path $root 'profiles'), (Join-Path $root 'reports')) {
         if (-not (Test-Path $dir)) {
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
         }

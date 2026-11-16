@@ -28,7 +28,7 @@ function Get-GsmPath {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [ValidateSet('Root', 'Settings', 'Hosts', 'Servers', 'Logs', 'Profiles')]
+        [ValidateSet('Root', 'Settings', 'Hosts', 'Servers', 'Logs', 'Profiles', 'Reports', 'Users')]
         [string]$Name
     )
     $root = Get-GsmConfigRoot
@@ -42,6 +42,8 @@ function Get-GsmPath {
         'Servers'  { Join-Path $root 'servers' }
         'Logs'     { Join-Path $root 'logs' }
         'Profiles' { Join-Path $root 'profiles' }
+        'Reports'  { Join-Path $root 'reports' }
+        'Users'    { Join-Path $root 'users.json' }
     }
 }
 

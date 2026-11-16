@@ -1,9 +1,10 @@
 $script:LastLogRotation = [datetime]::MinValue
+$script:LastReportDay = [datetime]::MinValue
 
 function Invoke-GsmScheduledTask {
     <#
     .SYNOPSIS
-        One scheduler round: monitor + autosaves + scheduled backups + daily log rotation.
+        One scheduler round: monitor + autosaves + scheduled backups + daily log rotation and report.
     .DESCRIPTION
         Autosaves and scheduled backups only run for servers the monitor found healthy.
         Intervals come from each server (AutosaveMinutes, Backup.IntervalMinutes).
@@ -45,6 +46,12 @@ function Invoke-GsmScheduledTask {
     if ($script:LastLogRotation.Date -lt $Now.Date) {
         try { Invoke-GsmLogRotation; $script:LastLogRotation = $Now }
         catch { $summary.Errors++; Write-GsmLog -Level WARNING -Message "Logrotatie mislukt: $($_.Exception.Message)" -Action 'LogRotation' -Result 'Failed' }
+    }
+
+    # Once per day: the report of the previous day for every host.
+    if ($script:LastReportDay -lt $Now.Date) {
+        try { New-GsmReport -Date $Now.Date.AddDays(-1) | Out-Null; $script:LastReportDay = $Now.Date }
+        catch { $summary.Errors++; Write-GsmLog -Level ERROR -Message "Dagrapport maken mislukt: $($_.Exception.Message)" -Action 'Report' -Result 'Failed' }
     }
 
     [pscustomobject]$summary

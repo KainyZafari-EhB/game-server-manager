@@ -67,3 +67,17 @@ function Write-GsmLog {
         default   { Write-Verbose $Message }
     }
 }
+
+function Write-GsmStatusSample {
+    <#
+    .SYNOPSIS
+        Appends one status sample per server (written every monitor round); used for uptime in reports.
+    #>
+    param([Parameter(Mandatory)][string]$HostName, [Parameter(Mandatory)][string]$Server, [Parameter(Mandatory)][string]$Status, [datetime]$Now = (Get-Date))
+    $dir = Get-GsmLogFolder -HostName $HostName
+    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $line = [ordered]@{ timestamp = $Now.ToString('o'); server = $Server; status = $Status } | ConvertTo-Json -Compress
+    $file = Join-Path $dir ('status-{0:yyyy-MM-dd}.jsonl' -f $Now)
+    try { [System.IO.File]::AppendAllText($file, $line + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false)) }
+    catch { Write-Debug "Statusmeting niet geschreven: $($_.Exception.Message)" }
+}
