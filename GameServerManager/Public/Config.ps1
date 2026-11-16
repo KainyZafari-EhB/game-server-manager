@@ -23,7 +23,7 @@ function Initialize-GsmConfig {
 
     $hostsFile = Join-Path $root 'hosts.csv'
     if (-not (Test-Path $hostsFile)) {
-        [pscustomobject]@{ Name = 'local'; Address = 'localhost'; Transport = 'Local'; User = '' } |
+        [pscustomobject]@{ Name = 'local'; Address = 'localhost'; Transport = 'Local'; User = ''; Port = ''; KeyFile = '' } |
             Export-Csv -Path $hostsFile -Encoding utf8
     }
 

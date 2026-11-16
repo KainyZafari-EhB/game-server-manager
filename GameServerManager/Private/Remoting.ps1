@@ -8,13 +8,18 @@ function ConvertTo-GsmHost {
     $transport = if ($Row.PSObject.Properties['Transport'] -and $Row.Transport) { $Row.Transport }
                  elseif (Test-GsmLocalAddress $Row.Address) { 'Local' }
                  else { 'WinRM' }
-    $user = if ($Row.PSObject.Properties['User']) { $Row.User } else { '' }
+    $optional = @{}
+    foreach ($col in 'User', 'Port', 'KeyFile') {
+        $optional[$col] = if ($Row.PSObject.Properties[$col]) { $Row.$col } else { '' }
+    }
     [pscustomobject]@{
         PSTypeName = 'Gsm.Host'
         Name       = $Row.Name
         Address    = $Row.Address
         Transport  = $transport
-        User       = $user
+        User       = $optional.User
+        Port       = $optional.Port
+        KeyFile    = $optional.KeyFile
     }
 }
 
@@ -28,7 +33,12 @@ function Get-GsmRemotingParameter {
         'Local' { $null }
         'SSH' {
             $p = @{ HostName = $GsmHost.Address }
-            if ($GsmHost.User) { $p.UserName = $GsmHost.User }
+            if ($GsmHost.PSObject.Properties['User'] -and $GsmHost.User) { $p.UserName = $GsmHost.User }
+            if ($GsmHost.PSObject.Properties['Port'] -and $GsmHost.Port) { $p.Port = [int]$GsmHost.Port }
+            if ($GsmHost.PSObject.Properties['KeyFile'] -and $GsmHost.KeyFile) { $p.KeyFilePath = $GsmHost.KeyFile }
+            # Extra ssh options from settings.json, e.g. { "StrictHostKeyChecking": "accept-new" }
+            $options = (Get-GsmSetting).Ssh.Options
+            if ($options -and $options.Count) { $p.Options = $options }
             $p
         }
         default { @{ ComputerName = $GsmHost.Address } }   # WinRM

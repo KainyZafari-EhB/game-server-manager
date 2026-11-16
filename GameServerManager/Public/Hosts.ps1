@@ -1,7 +1,8 @@
 function Get-GsmHost {
     <#
     .SYNOPSIS
-        Lists the hosts from hosts.csv (columns: Name, Address, Transport, User).
+        Lists the hosts from hosts.csv (columns: Name, Address, Transport, User, Port, KeyFile;
+        Port and KeyFile are optional and only used for SSH).
     .PARAMETER Name
         Host name(s). Throws when a requested host does not exist.
     #>
@@ -31,16 +32,22 @@ function Add-GsmHost {
         [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$')][string]$Name,
         [Parameter(Mandatory)][string]$Address,
         [ValidateSet('Local', 'WinRM', 'SSH')][string]$Transport,
-        [string]$User = ''
+        [string]$User = '',
+        [ValidateRange(1, 65535)][int]$Port,
+        [string]$KeyFile = ''
     )
 
     $existing = @(Get-GsmHost)
     if (@($existing | ForEach-Object Name) -contains $Name) { throw "Host '$Name' bestaat al." }
     if (-not $Transport) { $Transport = if (Test-GsmLocalAddress $Address) { 'Local' } else { 'WinRM' } }
 
-    $row = [pscustomobject]@{ Name = $Name; Address = $Address; Transport = $Transport; User = $User }
+    $portText = if ($Port) { "$Port" } else { '' }
+    $row = [pscustomobject]@{ Name = $Name; Address = $Address; Transport = $Transport; User = $User; Port = $portText; KeyFile = $KeyFile }
     if ($PSCmdlet.ShouldProcess($Name, 'Add host')) {
-        $row | Export-Csv -Path (Get-GsmPath -Name Hosts) -Append -Encoding utf8
+        # Rewrite the whole file so older CSVs without the Port/KeyFile columns get them.
+        $rows = @(Import-Csv -Path (Get-GsmPath -Name Hosts) | ForEach-Object { ConvertTo-GsmHost $_ } |
+            Select-Object Name, Address, Transport, User, Port, KeyFile) + $row
+        $rows | Export-Csv -Path (Get-GsmPath -Name Hosts) -Encoding utf8
         Write-GsmLog -Message "Host '$Name' ($Address, $Transport) toegevoegd" -HostName $Name -Action 'AddHost' -Result 'Success'
         ConvertTo-GsmHost $row
     }
@@ -67,7 +74,7 @@ function Remove-GsmHost {
                 $rows | Export-Csv -Path $file -Encoding utf8
             }
             else {
-                Set-Content -Path $file -Value '"Name","Address","Transport","User"' -Encoding utf8
+                Set-Content -Path $file -Value '"Name","Address","Transport","User","Port","KeyFile"' -Encoding utf8
             }
             Write-GsmLog -Message "Host '$Name' verwijderd" -HostName $Name -Action 'RemoveHost' -Result 'Success'
         }
