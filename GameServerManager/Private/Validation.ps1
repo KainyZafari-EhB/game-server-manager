@@ -1,0 +1,112 @@
+$script:RequiredProfileKeys = @('Id', 'DisplayName', 'Image', 'DataPath', 'Ports', 'MinResources', 'ReadyPattern')
+
+function Test-GsmGameProfile {
+    <#
+    .SYNOPSIS
+        Returns a list of problems with a profile hashtable (empty when valid).
+    #>
+    param([Parameter(Mandatory)][hashtable]$GameProfile)
+    $problems = [System.Collections.Generic.List[string]]::new()
+    foreach ($key in $script:RequiredProfileKeys) {
+        if (-not $GameProfile.ContainsKey($key) -or $null -eq $GameProfile[$key] -or "$($GameProfile[$key])" -eq '') {
+            $problems.Add("ontbrekende sleutel '$key'")
+        }
+    }
+    foreach ($p in @($GameProfile['Ports'])) {
+        if ($null -eq $p) { continue }
+        if ($p.Protocol -notin 'tcp', 'udp') { $problems.Add("poort '$($p.Name)': protocol moet tcp of udp zijn") }
+        if ([int]$p.ContainerPort -lt 1 -or [int]$p.DefaultHostPort -lt 1) { $problems.Add("poort '$($p.Name)': ongeldig poortnummer") }
+    }
+    if ($GameProfile['MinResources']) {
+        foreach ($r in 'MemoryGB', 'CpuCores', 'DiskGB') {
+            if (-not $GameProfile.MinResources.ContainsKey($r)) { $problems.Add("MinResources mist '$r'") }
+        }
+    }
+    , $problems
+}
+
+
+function Test-GsmServerName {
+    param([string]$Name)
+    # Used in container and volume names, so keep it Docker-safe.
+    $Name -cmatch '^[a-z0-9][a-z0-9-]{1,30}$'
+}
+
+function Test-GsmResourceRequirement {
+    <#
+    .SYNOPSIS
+        Compares a host's free resources with what a server needs.
+    .OUTPUTS
+        Object with Ok (bool) and Problems (user-facing explanations).
+    #>
+    param(
+        [Parameter(Mandatory)]$Available,   # FreeMemoryGB, CpuCores, FreeDiskGB
+        [Parameter(Mandatory)]$Required     # MemoryGB, CpuCores, DiskGB
+    )
+    $problems = [System.Collections.Generic.List[string]]::new()
+    if ([double]$Available.FreeMemoryGB -lt [double]$Required.MemoryGB) {
+        $problems.Add("Onvoldoende RAM: $($Available.FreeMemoryGB) GB vrij, $($Required.MemoryGB) GB nodig")
+    }
+    if ([int]$Available.CpuCores -lt [int]$Required.CpuCores) {
+        $problems.Add("Onvoldoende CPU: $($Available.CpuCores) cores, $($Required.CpuCores) nodig")
+    }
+    if ([double]$Available.FreeDiskGB -lt [double]$Required.DiskGB) {
+        $problems.Add("Onvoldoende schijfruimte: $($Available.FreeDiskGB) GB vrij, $($Required.DiskGB) GB nodig")
+    }
+    [pscustomobject]@{ Ok = ($problems.Count -eq 0); Problems = $problems.ToArray() }
+}
+
+function Resolve-GsmPortMapping {
+    <#
+    .SYNOPSIS
+        Decides the host port for every port in a game profile.
+    .DESCRIPTION
+        A port the user asked for explicitly must be free, otherwise this throws.
+        Without an explicit port, the profile default is used, or the next free port
+        within SearchRange when the default is taken (several servers per host).
+    .PARAMETER UsedPorts
+        Ports already taken on the host, as "tcp/25565" strings (bound ports plus
+        ports reserved by other servers of this tool, even stopped ones).
+    #>
+    param(
+        [Parameter(Mandatory)][object[]]$ProfilePorts,
+        [hashtable]$Requested = @{},
+        [string[]]$UsedPorts = @(),
+        [int]$SearchRange = 50
+    )
+    $taken = [System.Collections.Generic.HashSet[string]]::new([string[]]@($UsedPorts))
+    $conflicts = [System.Collections.Generic.List[string]]::new()
+
+    $mappings = foreach ($p in $ProfilePorts) {
+        $proto = $p.Protocol.ToLower()
+        if ($Requested.ContainsKey($p.Name)) {
+            $port = [int]$Requested[$p.Name]
+            if ($port -lt 1 -or $port -gt 65535) {
+                $conflicts.Add("Poort '$($p.Name)': $port is geen geldig poortnummer")
+                continue
+            }
+            if ($taken.Contains("$proto/$port")) {
+                $conflicts.Add("Poort '$($p.Name)': $($proto.ToUpper()) $port is al in gebruik")
+                continue
+            }
+        }
+        else {
+            $port = $null
+            for ($candidate = [int]$p.DefaultHostPort; $candidate -lt [int]$p.DefaultHostPort + $SearchRange; $candidate++) {
+                if ($candidate -le 65535 -and -not $taken.Contains("$proto/$candidate")) { $port = $candidate; break }
+            }
+            if ($null -eq $port) {
+                $conflicts.Add("Poort '$($p.Name)': geen vrije $($proto.ToUpper())-poort gevonden vanaf $($p.DefaultHostPort)")
+                continue
+            }
+        }
+        $null = $taken.Add("$proto/$port")
+        [pscustomobject]@{ Name = $p.Name; HostPort = $port; ContainerPort = [int]$p.ContainerPort; Protocol = $proto }
+    }
+
+    $unknown = @($Requested.Keys | Where-Object { $_ -notin @($ProfilePorts.Name) })
+    foreach ($u in $unknown) { $conflicts.Add("Onbekende poortnaam '$u' (geldig: $(@($ProfilePorts.Name) -join ', '))") }
+
+    if ($conflicts.Count) { throw ($conflicts -join '; ') }
+    @($mappings)
+}
