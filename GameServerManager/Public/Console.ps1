@@ -17,13 +17,11 @@ function Send-GameServerCommand {
         $rec = Get-GsmServerRecord -Name $Name
         if (-not $rec) { throw "Onbekende server '$Name'." }
         $gameProfile = Get-GameProfile -Id $rec.Game
-        $prefix = Get-GsmConsolePrefix -GameProfile $gameProfile
-        if ($null -eq $prefix) { throw "Game '$($rec.Game)' ondersteunt (nog) geen console-commando's." }
+        if ($null -eq (Get-GsmConsoleMethod -GameProfile $gameProfile)) { throw "Game '$($rec.Game)' ondersteunt (nog) geen console-commando's." }
         if (-not $PSCmdlet.ShouldProcess($Name, "Commando '$Command'")) { return }
 
-        $gsmHost = Get-GsmHost -Name $rec.Host
         try {
-            $answer = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.ExecCommand -ArgumentList $rec.Container, $prefix, $Command
+            $answer = Invoke-GsmConsoleCommand -Record $rec -GameProfile $gameProfile -Command $Command
         }
         catch {
             Write-GsmLog -Level ERROR -Message "Commando '$Command' op '$Name' mislukt: $($_.Exception.Message)" -HostName $rec.Host -Server $Name -Action 'SendCommand' -Result 'Failed'

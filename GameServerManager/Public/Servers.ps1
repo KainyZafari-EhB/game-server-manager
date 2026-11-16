@@ -36,6 +36,18 @@ function New-GameServer {
     }
 
     $gameProfile = Get-GameProfile -Id $Game
+    $plainPassword = $null
+    $hasPasswordFile = [bool]($gameProfile.PSObject.Properties['PasswordFile'] -and $gameProfile.PasswordFile)
+    $hasPasswordEnv = [bool]($gameProfile.PSObject.Properties['PasswordEnv'] -and $gameProfile.PasswordEnv)
+    if ($Password) {
+        $plainPassword = [System.Net.NetworkCredential]::new('', $Password).Password
+        if (-not (Test-GsmPasswordValue $plainPassword)) {
+            throw "Ongeldig wachtwoord: gebruik 1-64 tekens zonder spaties of aanhalingstekens."
+        }
+        if (-not $hasPasswordFile -and -not $hasPasswordEnv) {
+            throw "Game '$Game' ondersteunt geen serverwachtwoord (Minecraft: gebruik een whitelist)."
+        }
+    }
     $gsmHost = Get-GsmHost -Name $HostName
     $settings = Get-GsmSetting
 
@@ -71,20 +83,15 @@ function New-GameServer {
     # 3. Container spec
     $environment = @{}
     if ($gameProfile.PSObject.Properties['Environment'] -and $gameProfile.Environment) {
-        foreach ($k in $gameProfile.Environment.Keys) { $environment[$k] = [string]$gameProfile.Environment[$k] }
+        foreach ($k in $gameProfile.Environment.Keys) {
+            $environment[$k] = Expand-GsmProfileValue -Value ([string]$gameProfile.Environment[$k]) -ServerName $Name
+        }
     }
     if ($gameProfile.PSObject.Properties['MemoryEnv'] -and $gameProfile.MemoryEnv) {
         $environment[$gameProfile.MemoryEnv.Name] = $gameProfile.MemoryEnv.Format -f $MemoryGB
     }
-    $plainPassword = $null
-    if ($Password) {
-        $plainPassword = [System.Net.NetworkCredential]::new('', $Password).Password
-        if ($gameProfile.PSObject.Properties['PasswordEnv'] -and $gameProfile.PasswordEnv) {
-            $environment[$gameProfile.PasswordEnv] = $plainPassword
-        }
-        else {
-            Write-GsmLog -Level WARNING -Message "Game '$Game' ondersteunt (nog) geen serverwachtwoord; het wachtwoord wordt bewaard maar niet toegepast." @log -Result 'Warning'
-        }
+    if ($plainPassword -and $hasPasswordEnv) {
+        $environment[$gameProfile.PasswordEnv] = $plainPassword
     }
 
     $containerName = Get-GsmContainerName $Name
@@ -98,6 +105,8 @@ function New-GameServer {
         Ports         = @($ports | ForEach-Object { "$($_.HostPort):$($_.ContainerPort)/$($_.Protocol)" })
         Environment   = $environment
         Labels        = @{ 'gsm.managed' = 'true'; 'gsm.server' = $Name; 'gsm.game' = $Game }
+        Entrypoint    = if ($gameProfile.PSObject.Properties['Entrypoint']) { $gameProfile.Entrypoint } else { $null }
+        Command       = if ($gameProfile.PSObject.Properties['Command']) { [string[]]@($gameProfile.Command) } else { $null }
     }
 
     $portText = ($ports | ForEach-Object { "$($_.Name) $($_.Protocol.ToUpper()) $($_.HostPort)" }) -join ', '
@@ -106,6 +115,12 @@ function New-GameServer {
     # 4. Create; clean up the container if anything after this point fails
     try {
         $containerId = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.CreateContainer -ArgumentList @(, $spec)
+        if ($plainPassword -and $hasPasswordFile) {
+            # e.g. Unturned: "Password <x>" in Servers/<name>/Server/Commands.dat, before the first start.
+            $pf = $gameProfile.PasswordFile
+            Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.SetConfigLine -ArgumentList $volumeName,
+                (Expand-GsmProfileValue -Value $pf.Path -ServerName $Name), $pf.Key, $plainPassword, $settings.Backup.HelperImage | Out-Null
+        }
         $record = [ordered]@{
             Name            = $Name
             Game            = $Game

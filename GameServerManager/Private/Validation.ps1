@@ -118,21 +118,40 @@ function Resolve-GsmPortMapping {
     @($mappings)
 }
 
-function Get-GsmConsolePrefix {
+function Get-GsmConsoleMethod {
     <#
     .SYNOPSIS
-        Returns the docker exec command prefix (e.g. 'rcon-cli') or $null when the game has no exec console.
+        'Exec' (command run with docker exec, e.g. rcon-cli) or $null when the game has no
+        console support.
     #>
     param([Parameter(Mandatory)]$GameProfile)
     if (-not $GameProfile.PSObject.Properties['Console'] -or -not $GameProfile.Console) { return $null }
-    if ($GameProfile.Console.Method -ne 'Exec') { return $null }
+    if ($GameProfile.Console.Method -eq 'Exec') { return 'Exec' }
+    $null
+}
+
+function Get-GsmConsolePrefix {
+    param([Parameter(Mandatory)]$GameProfile)
+    if ((Get-GsmConsoleMethod -GameProfile $GameProfile) -ne 'Exec') { return $null }
     , [string[]]@($GameProfile.Console.Command)
 }
 
 function Get-GsmProfileCommand {
     param([Parameter(Mandatory)]$GameProfile, [Parameter(Mandatory)][string]$Key)
-    if ($null -eq (Get-GsmConsolePrefix -GameProfile $GameProfile)) { return $null }
+    if ($null -eq (Get-GsmConsoleMethod -GameProfile $GameProfile)) { return $null }
     if (-not $GameProfile.PSObject.Properties['Commands'] -or -not $GameProfile.Commands) { return $null }
     if (-not $GameProfile.Commands.ContainsKey($Key)) { return $null }
     $GameProfile.Commands[$Key]
+}
+
+function Test-GsmPasswordValue {
+    # Passwords end up in game config files: no spaces or quotes.
+    param([string]$Value)
+    $Value -match '^[A-Za-z0-9!@#%^*()_+=.,:;?~\[\]{}-]{1,64}$'
+}
+
+function Expand-GsmProfileValue {
+    # Replaces {ServerName} in profile values (environment, config paths).
+    param([string]$Value, [Parameter(Mandatory)][string]$ServerName)
+    $Value -replace '\{ServerName\}', $ServerName
 }

@@ -8,7 +8,7 @@ BeforeAll {
     }
     $script:sent = [System.Collections.Generic.List[object]]::new()
     Mock Invoke-GsmOnSingleHost -ModuleName GameServerManager -MockWith {
-        $script:sent.Add([pscustomobject]@{ Container = $ArgumentList[0]; Prefix = $ArgumentList[1]; Command = $ArgumentList[2] })
+        $script:sent.Add([pscustomobject]@{ Container = $ArgumentList[0]; Prefix = $ArgumentList[1]; Command = $ArgumentList[2]; Wait = $ArgumentList[3] })
         'ok'
     }
 }
@@ -40,8 +40,20 @@ Describe 'Send-GameServerCommand' {
         Set-GsmAuditUser -UserName ''
     }
 
-    It 'refuses games without an exec console' {
-        { Send-GameServerCommand -Name 'ut' -Command 'save' } | Should -Throw '*ondersteunt (nog) geen console*'
+    It 'writes the command to the console file for Unturned and waits for the answer' {
+        Send-GameServerCommand -Name 'ut' -Command 'save' | Out-Null
+        $sent[-1].Prefix | Should -Be @('sh', '-c', 'set -f; echo $0 >> /tmp/console.in')
+        $sent[-1].Command | Should -Be 'save'
+    }
+
+    It 'refuses games without console support' {
+        @'
+@{ Id = 'noconsole'; DisplayName = 'X'; Image = 'x/y:1'; DataPath = '/d'; ReadyPattern = 'r'
+   Ports = @(@{ Name = 'game'; ContainerPort = 1; Protocol = 'tcp'; DefaultHostPort = 1 })
+   MinResources = @{ MemoryGB = 1; CpuCores = 1; DiskGB = 1 } }
+'@ | Set-Content (Join-Path $env:GSM_HOME 'profiles' 'noconsole.psd1')
+        InModuleScope GameServerManager { Save-GsmServerRecord -Record ([ordered]@{ Name = 'nc'; Game = 'noconsole'; Host = 'local'; Container = 'gsm-nc'; DesiredState = 'Running' }) }
+        { Send-GameServerCommand -Name 'nc' -Command 'save' } | Should -Throw '*ondersteunt (nog) geen console*'
     }
 }
 

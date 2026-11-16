@@ -41,12 +41,18 @@ $script:HostScript.UsedPorts = {
         foreach ($u in Get-NetUDPEndpoint -ErrorAction SilentlyContinue) { $used.Add("udp/$($u.LocalPort)") }
     }
     else {
-        # ss -H -tuln: "tcp LISTEN 0 4096 0.0.0.0:25565 0.0.0.0:*"
-        foreach ($line in (& ss -H -tuln 2>$null)) {
-            $parts = $line -split '\s+'
-            if ($parts.Count -lt 5) { continue }
-            $port = ($parts[4] -split ':')[-1]
-            if ($port -match '^\d+$') { $used.Add("$($parts[0])/$port") }
+        # Read the kernel tables directly (no dependency on ss/netstat). Columns:
+        # "sl local_address rem_address st ..."; port is hex after the colon, st 0A = LISTEN.
+        foreach ($proto in 'tcp', 'tcp6', 'udp', 'udp6') {
+            $file = "/proc/net/$proto"
+            if (-not (Test-Path $file)) { continue }
+            foreach ($line in (Get-Content $file | Select-Object -Skip 1)) {
+                $parts = "$line".Trim() -split '\s+'
+                if ($parts.Count -lt 4) { continue }
+                if ($proto -like 'tcp*' -and $parts[3] -ne '0A') { continue }
+                $port = [Convert]::ToInt32(($parts[1] -split ':')[-1], 16)
+                $used.Add("$($proto.Substring(0, 3))/$port")
+            }
         }
     }
     # Docker-published ports (covers Docker Desktop, where the OS may not show them).
@@ -59,7 +65,8 @@ $script:HostScript.UsedPorts = {
 }
 
 # Spec: ContainerName, Image, Volume, DataPath, Ports (array "host:container/proto"),
-#       Environment (hashtable), Labels (hashtable), Interactive (bool)
+#       Environment (hashtable), Labels (hashtable), Interactive (bool),
+#       Entrypoint (string, optional), Command (string[], optional)
 $script:HostScript.CreateContainer = {
     param($Spec)
     $pull = & docker pull $Spec.Image 2>&1
@@ -67,11 +74,14 @@ $script:HostScript.CreateContainer = {
 
     $a = @('create', '--name', $Spec.ContainerName, '--restart', 'no',
         '-v', ($Spec.Volume + ':' + $Spec.DataPath))
-    if ($Spec.Interactive) { $a += @('-i', '-t') }
+    # Keep stdin open (no TTY) so console commands can be piped in with docker attach.
+    if ($Spec.Interactive) { $a += '-i' }
     foreach ($p in $Spec.Ports) { $a += @('-p', $p) }
     foreach ($k in $Spec.Environment.Keys) { $a += @('-e', ($k + '=' + $Spec.Environment[$k])) }
     foreach ($k in $Spec.Labels.Keys) { $a += @('--label', ($k + '=' + $Spec.Labels[$k])) }
+    if ($Spec.Entrypoint) { $a += @('--entrypoint', $Spec.Entrypoint) }
     $a += $Spec.Image
+    if ($Spec.Command) { $a += @($Spec.Command) }
 
     $out = & docker @a 2>&1
     if ($LASTEXITCODE -ne 0) { throw "docker create mislukt: $($out | Out-String)" }
@@ -146,12 +156,20 @@ $script:HostScript.Health = {
     [pscustomobject]@{ Exists = $true; Running = [bool]$state.Running; Ready = $ready; ExitCode = [int]$state.ExitCode }
 }
 
-# Runs a console command inside the container, e.g. docker exec gsm-x rcon-cli save-all
+# Runs a console command inside the container, e.g. docker exec gsm-x rcon-cli save-all.
+# With WaitMilliseconds > 0 the answer is read from the server log instead (games that print
+# their reply to the console, like Unturned).
 $script:HostScript.ExecCommand = {
-    param([string]$Container, [string[]]$Prefix, [string]$Command)
+    param([string]$Container, [string[]]$Prefix, [string]$Command, [int]$WaitMilliseconds)
+    $since = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
     $out = & docker exec $Container @Prefix $Command 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Commando '$Command' mislukt: $(($out | Out-String).Trim())" }
-    ($out | Out-String).Trim()
+    if ($WaitMilliseconds -le 0) { return ($out | Out-String).Trim() }
+    Start-Sleep -Milliseconds $WaitMilliseconds
+    # Strip terminal colour/control codes (ESC[..m, ESC[6n) and carriage returns.
+    $esc = [char]27
+    $logs = & docker logs --since $since $Container 2>&1 | ForEach-Object { ("$_" -replace "$esc\[[0-9;?]*[A-Za-z]", '').TrimEnd() }
+    ($logs | Where-Object { $_ -and $_ -notmatch 'Shader|subshaders' }) -join [Environment]::NewLine
 }
 
 # --- Backups -------------------------------------------------------------------
@@ -234,4 +252,14 @@ $script:HostScript.MonitorState = {
             ExitCode = [int]$st.ExitCode; StartedAt = $startedText; UptimeSeconds = $uptime
         }
     }
+}
+
+# Sets "Key value" in a config file inside the data volume (replaces an existing Key line).
+# The value is passed as an env var and only used unquoted with globbing off, so it is
+# never interpreted by the shell; callers only allow values without spaces.
+$script:HostScript.SetConfigLine = {
+    param([string]$Volume, [string]$Path, [string]$Key, [string]$Value, [string]$HelperImage)
+    $sh = 'set -f; mkdir -p /data/$(dirname $P) && touch /data/$P && grep -v ^$K /data/$P > /tmp/c; echo $K $V >> /tmp/c && cat /tmp/c > /data/$P && chmod 666 /data/$P'
+    $out = & docker run --rm -v ($Volume + ':/data') -e ('P=' + $Path) -e ('K=' + $Key) -e ('V=' + $Value) $HelperImage sh -c $sh 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Configuratie schrijven mislukt: $(($out | Out-String).Trim())" }
 }

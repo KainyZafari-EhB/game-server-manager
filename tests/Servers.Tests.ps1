@@ -18,6 +18,7 @@ BeforeAll {
             elseif ($kind -eq 'UsedPorts') { $fake.Used }
             elseif ($kind -eq 'Health') { [pscustomobject]@{ Exists = $true; Running = $true; Ready = $true; ExitCode = 0 } }
             elseif ($kind -eq 'CreateContainer') { $fake.Calls.Add('create'); $fake.LastSpec = $ArgumentList[0]; 'abc123' }
+            elseif ($kind -eq 'SetConfigLine') { $fake.Calls.Add("config:$($ArgumentList[1])|$($ArgumentList[2])|$($ArgumentList[3])") }
             elseif ($kind -eq 'RemoveContainer') { $fake.Calls.Add("remove:$($ArgumentList[2])") }
             else { throw 'unexpected host script' }
         }
@@ -70,7 +71,7 @@ Describe 'New-GameServer' {
     It 'gives two servers on one host different ports' {
         New-GameServer -Name 'one' -Game 'unturned' -HostName 'local' -NoStart | Out-Null
         $two = New-GameServer -Name 'two' -Game 'unturned' -HostName 'local' -NoStart
-        $two.Ports | Should -Be 'udp/27017, udp/27018'
+        $two.Ports | Should -Be 'udp/27016'
         $two.Status | Should -Be 'Stopped'
     }
 
@@ -94,6 +95,29 @@ Describe 'New-GameServer' {
         { New-GameServer -Name 'broken' -Game 'minecraft-java' -HostName 'local' } | Should -Throw '*Installatie van*mislukt*'
         Get-FakeCall | Should -Contain 'remove:True'
         Get-GameServer | Where-Object Name -eq 'broken' | Should -BeNullOrEmpty
+    }
+
+    It 'writes the Unturned password to Commands.dat before starting' {
+        $pw = ConvertTo-SecureString 'Geheim123!' -AsPlainText -Force
+        New-GameServer -Name 'ut1' -Game 'unturned' -HostName 'local' -Password $pw | Out-Null
+        $calls = @(Get-FakeCall)
+        $calls | Should -Contain 'config:Servers/Default/Server/Commands.dat|Password|Geheim123!'
+        [array]::IndexOf($calls, 'config:Servers/Default/Server/Commands.dat|Password|Geheim123!') | Should -BeLessThan ([array]::IndexOf($calls, 'hostaction:local'))
+    }
+
+    It 'fills in {ServerName} in profile values' {
+        InModuleScope GameServerManager { Expand-GsmProfileValue -Value 'Servers/{ServerName}/x' -ServerName 'abc' } | Should -Be 'Servers/abc/x'
+    }
+
+    It 'refuses a password for Minecraft before touching the host' {
+        $pw = ConvertTo-SecureString 'abc' -AsPlainText -Force
+        { New-GameServer -Name 'mcpw' -Game 'minecraft-java' -HostName 'local' -Password $pw } | Should -Throw '*ondersteunt geen serverwachtwoord*'
+        Should -Invoke Invoke-GsmOnSingleHost -ModuleName GameServerManager -Times 0
+    }
+
+    It 'refuses a password with spaces' {
+        $pw = ConvertTo-SecureString 'met spatie' -AsPlainText -Force
+        { New-GameServer -Name 'ut3' -Game 'unturned' -HostName 'local' -Password $pw } | Should -Throw '*Ongeldig wachtwoord*'
     }
 
     It 'writes an audit entry with the acting user' {

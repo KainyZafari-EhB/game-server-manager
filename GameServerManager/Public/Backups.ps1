@@ -32,13 +32,12 @@ function Backup-GameServer {
             $log = @{ HostName = $rec.Host; Server = $n; Action = 'Backup' }
 
             # Pause world saving so the files don't change during tar.
-            $prefix = Get-GsmConsolePrefix -GameProfile $gameProfile
             $saveOff = Get-GsmProfileCommand -GameProfile $gameProfile -Key 'SaveOff'
             $paused = $false
             if ($saveOff) {
                 try {
                     foreach ($cmd in $saveOff, (Get-GsmProfileCommand -GameProfile $gameProfile -Key 'Save')) {
-                        if ($cmd) { Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.ExecCommand -ArgumentList $rec.Container, $prefix, $cmd | Out-Null }
+                        if ($cmd) { Invoke-GsmConsoleCommand -Record $rec -GameProfile $gameProfile -Command $cmd | Out-Null }
                     }
                     $paused = $true
                 }
@@ -61,7 +60,7 @@ function Backup-GameServer {
             finally {
                 if ($paused) {
                     $saveOn = Get-GsmProfileCommand -GameProfile $gameProfile -Key 'SaveOn'
-                    try { Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.ExecCommand -ArgumentList $rec.Container, $prefix, $saveOn | Out-Null }
+                    try { Invoke-GsmConsoleCommand -Record $rec -GameProfile $gameProfile -Command $saveOn | Out-Null }
                     catch { Write-GsmLog -Level WARNING -Message "Saves terug aanzetten mislukt voor '$n': $($_.Exception.Message)" @log -Result 'Failed' }
                 }
             }

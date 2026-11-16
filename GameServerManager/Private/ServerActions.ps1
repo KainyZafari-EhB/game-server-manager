@@ -18,7 +18,10 @@ function Invoke-GsmServerAction {
     # A server that is still starting ignores the stop signal and gets killed after the
     # timeout (exit code 137), so let it finish starting first.
     if ($Action -eq 'Stop') {
-        foreach ($rec in $records) { Wait-GsmServerReady -Record $rec -TimeoutSeconds $settings.StopWaitForReadySeconds }
+        foreach ($rec in $records) {
+            Wait-GsmServerReady -Record $rec -TimeoutSeconds $settings.StopWaitForReadySeconds
+            Invoke-GsmStopCommand -Record $rec -TimeoutSeconds $settings.StopTimeoutSeconds
+        }
     }
 
     $byHost = $records | Group-Object Host
@@ -78,4 +81,32 @@ function Wait-GsmServerReady {
         }
         Start-Sleep -Seconds $PollSeconds
     }
+}
+
+function Invoke-GsmStopCommand {
+    <#
+    .SYNOPSIS
+        For games whose profile has a StopCommand (Unturned: 'shutdown'): ask the server to
+        save and quit by itself and wait until the container exited. docker stop follows anyway.
+    #>
+    param([Parameter(Mandatory)]$Record, [int]$TimeoutSeconds = 60, [int]$PollSeconds = 2)
+    $gameProfile = Get-GameProfile -Id $Record.Game
+    if (-not $gameProfile.PSObject.Properties['StopCommand'] -or -not $gameProfile.StopCommand) { return }
+    $gsmHost = Get-GsmHost -Name $Record.Host
+    $h = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.Health -ArgumentList $Record.Container, $gameProfile.ReadyPattern
+    if (-not $h.Running) { return }
+    try {
+        Invoke-GsmConsoleCommand -Record $Record -GameProfile $gameProfile -Command $gameProfile.StopCommand | Out-Null
+    }
+    catch {
+        Write-GsmLog -Level WARNING -Message "Stopcommando naar '$($Record.Name)' mislukt, gewone stop: $($_.Exception.Message)" -HostName $Record.Host -Server $Record.Name -Action 'StopServer' -Result 'Failed'
+        return
+    }
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+        Start-Sleep -Seconds $PollSeconds
+        $h = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.Health -ArgumentList $Record.Container, $gameProfile.ReadyPattern
+        if (-not $h.Running) { return }
+    }
+    Write-GsmLog -Level WARNING -Message "Server '$($Record.Name)' niet afgesloten na '$($gameProfile.StopCommand)' binnen $TimeoutSeconds s; docker stop" -HostName $Record.Host -Server $Record.Name -Action 'StopServer' -Result 'Timeout'
 }

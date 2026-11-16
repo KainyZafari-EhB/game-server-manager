@@ -5,7 +5,7 @@ Vak: System Automation & Scripting.
 
 ## Vereisten
 
-- PowerShell 7.2+ op de control node (de machine waarop je de module draait)
+- PowerShell 7.4+ op de control node (de machine waarop je de module draait)
 - Docker op elke host
 - Remote hosts: PowerShell Remoting via WinRM (Windows) of SSH
 - Ontwikkeling: modules `Pester` (5+) en later `Pode`

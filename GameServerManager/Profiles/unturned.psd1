@@ -5,17 +5,18 @@
     DisplayName  = 'Unturned'
     Image        = 'ich777/steamcmd:unturned'
     DataPath     = '/serverdata/serverfiles'
-    Interactive  = $true
+    Interactive  = $false
 
-    # Unturned uses UDP: the game port and the Steam query port (game port + 1).
+    # Unturned uses one UDP port for players and the Steam query (A2S); verified with a query.
     Ports        = @(
-        @{ Name = 'game';  ContainerPort = 27015; Protocol = 'udp'; DefaultHostPort = 27015 }
-        @{ Name = 'query'; ContainerPort = 27016; Protocol = 'udp'; DefaultHostPort = 27016 }
+        @{ Name = 'game'; ContainerPort = 27015; Protocol = 'udp'; DefaultHostPort = 27015 }
     )
 
     Environment  = @{
         GAME_ID     = '1110390'
         GAME_NAME   = 'unturned'
+        # No +InternetServer/<id> here: the image appends '-port:... -sv' after GAME_PARAMS and
+        # Unturned would read that as part of the id. Without it the server uses Servers/Default.
         GAME_PARAMS = '-pei -normal -nosync -pve'
         GAME_PORT   = '27015'
         VALIDATE    = ''
@@ -24,21 +25,32 @@
 
     MemoryEnv    = $null
 
-    # TODO: Unturned reads its password from Servers/<name>/Server/Commands.dat.
-    # The image has no env var for it, so passwords need a Commands.dat step (not built yet).
+    # Join password: line "Password <x>" in the server's Commands.dat.
     PasswordEnv  = $null
+    PasswordFile = @{ Path = 'Servers/Default/Server/Commands.dat'; Key = 'Password' }
 
     MinResources = @{ MemoryGB = 2; CpuCores = 1; DiskGB = 6 }
 
-    # Servers/<name>/ holds the world (Level), players and config (Commands.dat).
+    # Servers/Default/ holds the world (Level), players and config (Commands.dat).
     BackupPaths  = @('Servers')
 
-    # UNVERIFIED: check against real server output once Docker runs, then adjust.
+    # Verified: last line once the map has loaded.
     ReadyPattern = 'Loading level: 100%'
     # First start downloads the game through SteamCMD (several GB).
     StartupTimeoutSeconds = 1800
 
-    Console      = @{ Method = 'Attach' }
+    # Unturned only reads console commands from a terminal (TTY), and the image's start.sh runs
+    # the server in the background with stdin = /dev/null. This wrapper runs a copy of start.sh
+    # in which the server gets a terminal ('script') fed from the file /tmp/console.in.
+    Entrypoint   = '/bin/bash'
+    Command      = @('-c', 'sed ''s/^su .*start-server\.sh.* &$/touch \/tmp\/console.in; tail -n0 -F \/tmp\/console.in | script -qfec \x22su ${USER} -c \/opt\/scripts\/start-server.sh\x22 \/dev\/null \&/'' /opt/scripts/start.sh > /tmp/start.sh && exec bash /tmp/start.sh')
+
+    # SIGTERM kills the server without saving, so stopping types 'shutdown' first.
+    StopCommand  = 'shutdown'
+
+    # A command is appended to /tmp/console.in (docker exec, works from any host, no TTY needed).
+    # The server answers in its log, which is read for WaitMilliseconds after sending.
+    Console      = @{ Method = 'Exec'; Command = @('sh', '-c', 'set -f; echo $0 >> /tmp/console.in'); WaitMilliseconds = 1500 }
     Commands     = @{
         Save = 'save'
         Say  = 'say {0}'
