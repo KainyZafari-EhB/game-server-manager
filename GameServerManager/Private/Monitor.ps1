@@ -43,3 +43,15 @@ function Get-GsmMonitorDecision {
     }
     & $decide 'Starting'
 }
+
+function Test-GsmTaskDue {
+    <#
+    .SYNOPSIS
+        True when IntervalMinutes have passed since Last (or since Since when it never ran).
+        An interval of 0 disables the task.
+    #>
+    param($Last, $Since, [int]$IntervalMinutes, [datetime]$Now = (Get-Date))
+    if ($IntervalMinutes -le 0) { return $false }
+    $base = if ($Last) { [datetime]$Last } elseif ($Since) { [datetime]$Since } else { return $true }
+    ($Now - $base).TotalMinutes -ge $IntervalMinutes
+}

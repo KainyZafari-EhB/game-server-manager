@@ -19,7 +19,7 @@
         # Backups
         'Backup-GameServer', 'Get-GameServerBackup', 'Restore-GameServer'
         # Monitoring
-        'Invoke-GameServerMonitor'
+        'Invoke-GameServerMonitor', 'Invoke-GsmScheduledTask', 'Start-GsmScheduler'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()

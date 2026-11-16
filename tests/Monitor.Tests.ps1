@@ -105,3 +105,54 @@ Describe 'Invoke-GameServerMonitor' {
         (InModuleScope GameServerManager { Get-GsmServerRecord -Name 'mc' }).ReadyForStart | Should -Be 's1'
     }
 }
+
+Describe 'Test-GsmTaskDue' {
+    It 'is disabled with interval 0' {
+        InModuleScope GameServerManager { Test-GsmTaskDue -Last $null -Since $null -IntervalMinutes 0 } | Should -BeFalse
+    }
+    It 'counts from creation when the task never ran' {
+        InModuleScope GameServerManager -Parameters @{ N = $now } {
+            Test-GsmTaskDue -Last $null -Since $N.AddMinutes(-10) -IntervalMinutes 15 -Now $N
+            Test-GsmTaskDue -Last $null -Since $N.AddMinutes(-20) -IntervalMinutes 15 -Now $N
+        } | Should -Be @($false, $true)
+    }
+    It 'is due once the interval passed since the last run' {
+        InModuleScope GameServerManager -Parameters @{ N = $now } {
+            Test-GsmTaskDue -Last $N.AddMinutes(-14).ToString('o') -IntervalMinutes 15 -Now $N
+            Test-GsmTaskDue -Last $N.AddMinutes(-15).ToString('o') -IntervalMinutes 15 -Now $N
+        } | Should -Be @($false, $true)
+    }
+}
+
+Describe 'Invoke-GsmScheduledTask' {
+    BeforeEach {
+        InModuleScope GameServerManager -Parameters @{ N = $now } {
+            Get-ChildItem (Get-GsmPath -Name Servers) -Filter *.json | Remove-Item
+            $base = @{ Game = 'minecraft-java'; Host = 'local'; Ports = @(); DesiredState = 'Running'; CreatedAt = $N.AddDays(-1).ToString('o') }
+            Save-GsmServerRecord -Record ([ordered]@{ Name = 'due' } + $base + @{ LastMonitorStatus = 'Healthy'; AutosaveMinutes = 15; LastSaveAt = $N.AddMinutes(-20).ToString('o')
+                Backup = @{ IntervalMinutes = 60; Retention = 3 }; LastBackup = @{ At = $N.AddMinutes(-30).ToString('o') } })
+            Save-GsmServerRecord -Record ([ordered]@{ Name = 'down' } + $base + @{ LastMonitorStatus = 'GaveUp'; AutosaveMinutes = 15; Backup = @{ IntervalMinutes = 60; Retention = 3 } })
+        }
+        Mock Invoke-GameServerMonitor -ModuleName GameServerManager -MockWith { }
+        Mock Save-GameServer -ModuleName GameServerManager -MockWith { }
+        Mock Backup-GameServer -ModuleName GameServerManager -MockWith { }
+    }
+
+    It 'autosaves only healthy servers whose interval passed' {
+        $r = Invoke-GsmScheduledTask -Now $now
+        Should -Invoke Save-GameServer -ModuleName GameServerManager -Times 1 -Exactly -ParameterFilter { $Name -eq 'due' }
+        Should -Invoke Backup-GameServer -ModuleName GameServerManager -Times 0 -Exactly
+        $r.Saved | Should -Be 1
+    }
+
+    It 'makes a scheduled backup when the interval passed' {
+        Invoke-GsmScheduledTask -Now $now.AddMinutes(31) | Out-Null
+        Should -Invoke Backup-GameServer -ModuleName GameServerManager -Times 1 -Exactly -ParameterFilter { $Name -eq 'due' -and $Label -eq 'scheduled' }
+    }
+
+    It 'keeps going and counts errors when a task fails' {
+        Mock Save-GameServer -ModuleName GameServerManager -MockWith { throw 'rcon down' }
+        (Invoke-GsmScheduledTask -Now $now).Errors | Should -Be 1
+        (Get-GsmLog -Server 'due' -Level ERROR | Select-Object -First 1).action | Should -Be 'Autosave'
+    }
+}
