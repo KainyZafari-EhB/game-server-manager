@@ -16,6 +16,7 @@ BeforeAll {
                 [pscustomobject]@{ FreeMemoryGB = $fake.Mem; CpuCores = 4; FreeDiskGB = 100 }
             }
             elseif ($kind -eq 'UsedPorts') { $fake.Used }
+            elseif ($kind -eq 'Health') { [pscustomobject]@{ Exists = $true; Running = $true; Ready = $true; ExitCode = 0 } }
             elseif ($kind -eq 'CreateContainer') { $fake.Calls.Add('create'); $fake.LastSpec = $ArgumentList[0]; 'abc123' }
             elseif ($kind -eq 'RemoveContainer') { $fake.Calls.Add("remove:$($ArgumentList[2])") }
             else { throw 'unexpected host script' }
@@ -137,5 +138,35 @@ Describe 'Start/Stop/Remove-GameServer' {
         Remove-GameServer -Name 'alpha' -KeepData -Confirm:$false
         Get-FakeCall | Should -Contain 'remove:False'
         { Get-GameServer -Name 'alpha' } | Should -Throw '*Onbekende server*'
+    }
+}
+
+Describe 'Stopping a server that is still starting' {
+    BeforeAll {
+        InModuleScope GameServerManager {
+            Save-GsmServerRecord -Record ([ordered]@{ Name = 'slow'; Game = 'minecraft-java'; Host = 'local'; Container = 'gsm-slow'; Ports = @(); DesiredState = 'Running' })
+        }
+    }
+    It 'waits for the ready line before stopping' {
+        $script:healthCalls = 0
+        Mock Start-Sleep -ModuleName GameServerManager -MockWith { }
+        Mock Invoke-GsmOnSingleHost -ModuleName GameServerManager -MockWith {
+            $script:healthCalls++
+            [pscustomobject]@{ Exists = $true; Running = $true; Ready = ($script:healthCalls -ge 3); ExitCode = 0 }
+        }
+        Mock Invoke-GsmOnHost -ModuleName GameServerManager -MockWith { [pscustomobject]@{ Host = 'local'; Success = $true; Output = $null; Error = $null } }
+        Stop-GameServer -Name 'slow'
+        $script:healthCalls | Should -Be 3
+        Should -Invoke Invoke-GsmOnHost -ModuleName GameServerManager -Times 1 -Exactly
+        (Get-GsmLog -Server 'slow' | Where-Object result -eq 'Waiting') | Should -Not -BeNullOrEmpty
+    }
+    It 'stops anyway after the timeout and logs a warning' {
+        '{ "StopWaitForReadySeconds": 0 }' | Set-Content (Join-Path $env:GSM_HOME 'settings.json')
+        Mock Invoke-GsmOnSingleHost -ModuleName GameServerManager -MockWith { [pscustomobject]@{ Exists = $true; Running = $true; Ready = $false; ExitCode = 0 } }
+        Mock Invoke-GsmOnHost -ModuleName GameServerManager -MockWith { [pscustomobject]@{ Host = 'local'; Success = $true; Output = $null; Error = $null } }
+        Stop-GameServer -Name 'slow' -WarningAction SilentlyContinue
+        Should -Invoke Invoke-GsmOnHost -ModuleName GameServerManager -Times 1 -Exactly
+        (Get-GsmLog -Server 'slow' -Level WARNING | Select-Object -First 1).result | Should -Be 'Timeout'
+        '{}' | Set-Content (Join-Path $env:GSM_HOME 'settings.json')
     }
 }

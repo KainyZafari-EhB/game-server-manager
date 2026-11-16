@@ -23,6 +23,7 @@ BeforeAll {
                 }
                 'BackupList' { $script:Fake.Files | ForEach-Object { "$_ 1048576" } }
                 'BackupDelete' { foreach ($f in $ArgumentList[2]) { $script:Fake.Calls.Add("delete:$f"); [void]$script:Fake.Files.Remove($f) } }
+                'Health' { [pscustomobject]@{ Exists = $true; Running = -not $script:Fake.NotRunning; Ready = $true; ExitCode = 0 } }
                 'BackupRestore' { $script:Fake.Calls.Add("restore:$($ArgumentList[3])") }
                 default { throw "unexpected host script $kind" }
             }

@@ -15,6 +15,12 @@ function Invoke-GsmServerAction {
         $rec
     }
 
+    # A server that is still starting ignores the stop signal and gets killed after the
+    # timeout (exit code 137), so let it finish starting first.
+    if ($Action -eq 'Stop') {
+        foreach ($rec in $records) { Wait-GsmServerReady -Record $rec -TimeoutSeconds $settings.StopWaitForReadySeconds }
+    }
+
     $byHost = $records | Group-Object Host
     $hosts = @(Get-GsmHost -Name @($byHost.Name))
     $argumentMap = @{}
@@ -46,5 +52,30 @@ function Invoke-GsmServerAction {
     }
     if ($failures.Count) {
         Write-Error -Message ("$Action mislukt voor: " + ($failures -join '; '))
+    }
+}
+
+function Wait-GsmServerReady {
+    <#
+    .SYNOPSIS
+        Waits until a running server shows its ready line (or stops running, or the timeout passes).
+    #>
+    param([Parameter(Mandatory)]$Record, [int]$TimeoutSeconds = 120, [int]$PollSeconds = 3)
+    $gameProfile = Get-GameProfile -Id $Record.Game
+    $gsmHost = Get-GsmHost -Name $Record.Host
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $logged = $false
+    while ($true) {
+        $h = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.Health -ArgumentList $Record.Container, $gameProfile.ReadyPattern
+        if (-not $h.Running -or $h.Ready) { return }
+        if ($sw.Elapsed.TotalSeconds -ge $TimeoutSeconds) {
+            Write-GsmLog -Level WARNING -Message "Server '$($Record.Name)' nog niet klaar na $TimeoutSeconds s; toch stoppen" -HostName $Record.Host -Server $Record.Name -Action 'StopServer' -Result 'Timeout'
+            return
+        }
+        if (-not $logged) {
+            Write-GsmLog -Message "Server '$($Record.Name)' is nog aan het opstarten; wacht tot hij klaar is voor het stoppen" -HostName $Record.Host -Server $Record.Name -Action 'StopServer' -Result 'Waiting'
+            $logged = $true
+        }
+        Start-Sleep -Seconds $PollSeconds
     }
 }

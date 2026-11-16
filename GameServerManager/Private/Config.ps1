@@ -6,6 +6,7 @@ $script:DefaultSettings = [ordered]@{
     LogLevel                   = 'INFO'
     LogRetentionDays           = 14
     StopTimeoutSeconds         = 60
+    StopWaitForReadySeconds    = 120
     PortSearchRange            = 50
     HealthCheckIntervalSeconds = 60
     StartupTimeoutSeconds      = 300
