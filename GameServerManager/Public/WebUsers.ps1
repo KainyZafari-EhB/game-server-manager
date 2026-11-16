@@ -99,11 +99,17 @@ function Test-GsmWebCredential {
         $hash = Get-GsmPasswordHash -Password $Password -Salt ([Convert]::FromBase64String($user.Salt)) -Iterations $user.Iterations
         $ok = Test-GsmBytesEqual -A $hash -B ([Convert]::FromBase64String($user.Hash))
     }
-    if ($ok) {
-        Write-GsmLog -Message "Aangemeld als '$UserName'" -Action 'Login' -Result 'Success'
+    # Record the person who tried to log in (not whoever used this runspace before).
+    $previous = $script:GsmContext.AuditUser
+    $script:GsmContext.AuditUser = $UserName
+    try {
+        if ($ok) {
+            Write-GsmLog -Message "Aangemeld als '$UserName'" -Action 'Login' -Result 'Success'
+        }
+        else {
+            Write-GsmLog -Level WARNING -Message "Mislukte aanmelding voor '$UserName'" -Action 'Login' -Result 'Failed' -WarningAction SilentlyContinue
+        }
     }
-    else {
-        Write-GsmLog -Level WARNING -Message "Mislukte aanmelding voor '$UserName'" -Action 'Login' -Result 'Failed' -WarningAction SilentlyContinue
-    }
+    finally { $script:GsmContext.AuditUser = $previous }
     $ok
 }

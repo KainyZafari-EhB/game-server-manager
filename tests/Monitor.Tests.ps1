@@ -155,4 +155,24 @@ Describe 'Invoke-GsmScheduledTask' {
         (Invoke-GsmScheduledTask -Now $now).Errors | Should -Be 1
         (Get-GsmLog -Server 'due' -Level ERROR | Select-Object -First 1).action | Should -Be 'Autosave'
     }
+
+    It "makes yesterday's report once per day, also after a restart of the scheduler" {
+        Mock New-GsmReport -ModuleName GameServerManager -MockWith { }
+        InModuleScope GameServerManager {
+            $script:LastReportDay = [datetime]::MinValue
+            Remove-Item (Get-GsmPath -Name Reports) -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        Invoke-GsmScheduledTask -Now $now | Out-Null
+        Should -Invoke New-GsmReport -ModuleName GameServerManager -Times 1 -Exactly -ParameterFilter { $Date -eq $now.Date.AddDays(-1) }
+
+        # Same day again: nothing new
+        Invoke-GsmScheduledTask -Now $now.AddHours(1) | Out-Null
+        Should -Invoke New-GsmReport -ModuleName GameServerManager -Times 1 -Exactly
+
+        # Scheduler restarted (memory lost) but the report file exists: not made again
+        Mock Get-GsmReport -ModuleName GameServerManager -MockWith { [pscustomobject]@{ Host = 'local'; Date = $now.Date.AddDays(-1) } }
+        InModuleScope GameServerManager { $script:LastReportDay = [datetime]::MinValue }
+        Invoke-GsmScheduledTask -Now $now.AddHours(2) | Out-Null
+        Should -Invoke New-GsmReport -ModuleName GameServerManager -Times 1 -Exactly
+    }
 }

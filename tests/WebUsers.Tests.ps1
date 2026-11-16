@@ -21,6 +21,13 @@ Describe 'Web users' {
         Test-GsmWebCredential -UserName 'kainy' -Password (S 'nope-nope') | Out-Null
         (Get-GsmLog | Where-Object action -eq 'Login' | Select-Object -First 1).result | Should -Be 'Failed'
     }
+    It 'records the person logging in as the audit user, not the previous one' {
+        Set-GsmAuditUser -UserName 'someone-else'
+        Test-GsmWebCredential -UserName 'kainy' -Password (S 'Correct-Horse-1') | Out-Null
+        (Get-GsmLog | Where-Object action -eq 'Login' | Select-Object -First 1).user | Should -Be 'kainy'
+        InModuleScope GameServerManager { Get-GsmAuditUser } | Should -Be 'someone-else'
+        Set-GsmAuditUser -UserName ''
+    }
     It 'changes a password' {
         Set-GsmWebUser -UserName 'kainy' -Password (S 'New-Password-2')
         Test-GsmWebCredential -UserName 'kainy' -Password (S 'Correct-Horse-1') | Should -BeFalse

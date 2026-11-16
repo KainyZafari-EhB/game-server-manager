@@ -93,25 +93,28 @@ Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
         Initialize-GsmWebRequest
         $servers = @()
         try { $servers = @(Get-GameServer) } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message }
+        $gameNames = Get-GsmGameNameMap
         $rows = foreach ($s in $servers) {
             $n = [uri]::EscapeDataString($s.Name)
-            $actions = if ($s.Status -in 'Running', 'Recovered') {
-                (Get-GsmButtonHtml -Action "/servers/$n/stop" -Label 'Stop') + ' ' + (Get-GsmButtonHtml -Action "/servers/$n/backup" -Label 'Back-up')
-            } else {
-                (Get-GsmButtonHtml -Action "/servers/$n/start" -Label 'Start' -Class 'primary') + ' ' + (Get-GsmButtonHtml -Action "/servers/$n/backup" -Label 'Back-up')
-            }
+            $game = if ($gameNames.ContainsKey($s.Game)) { $gameNames[$s.Game] } else { $s.Game }
             $err = if ($s.Error) { "<div class=`"hint bad`">$(E $s.Error)</div>" } else { '' }
-            "<tr><td><a href=`"/servers/$n`">$(E $s.Name)</a></td><td>$(E $s.Game)</td><td>$(E $s.Host)</td>" +
-            "<td><span class=`"badge $(Get-GsmStatusClass $s.Status)`">$(E $s.Status)</span>$err</td><td>$(E $s.Ports)</td><td>$actions</td></tr>"
+            "<tr><td data-label=`"Naam`"><a href=`"/servers/$n`">$(E $s.Name)</a></td><td data-label=`"Game`">$(E $game)</td><td data-label=`"Host`">$(E $s.Host)</td>" +
+            "<td data-label=`"Status`">$(Get-GsmBadgeHtml $s.Status)$err</td><td data-label=`"Poorten`">$(E $s.Ports)</td><td>$(Get-GsmServerActionHtml -Name $s.Name -Status $s.Status)</td></tr>"
         }
         if (-not $rows) { $rows = '<tr><td colspan="6" class="muted">Nog geen servers. <a href="/servers/new">Maak er een aan.</a></td></tr>' }
-        $body = "<section><table><thead><tr><th>Naam</th><th>Game</th><th>Host</th><th>Status</th><th>Poorten</th><th></th></tr></thead><tbody>$($rows -join '')</tbody></table></section>"
+        $body = "<section id=`"servers`" data-live><table class=`"cards`"><thead><tr><th>Naam</th><th>Game</th><th>Host</th><th>Status</th><th>Poorten</th><th></th></tr></thead><tbody>$($rows -join '')</tbody></table>" +
+            "<p class=`"hint`">Wordt elke 15 seconden vanzelf bijgewerkt.</p></section>"
         Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title 'Servers' -Body $body -Active '/')
     }
 
     Add-PodeRoute -Method Get -Path '/servers/new' -Authentication Login -ScriptBlock {
         Initialize-GsmWebRequest
-        $games = (Get-GameProfile | ForEach-Object { "<option value=`"$(E $_.Id)`">$(E $_.DisplayName)</option>" }) -join ''
+        $games = (Get-GameProfile | ForEach-Object {
+            # data-password / data-port: the form shows the password field and default port per game.
+            $pw = if ($_.PasswordFile -or $_.PasswordEnv) { '1' } else { '0' }
+            $port = @($_.Ports)[0]
+            "<option value=`"$(E $_.Id)`" data-password=`"$pw`" data-port=`"$(E $port.DefaultHostPort)/$(E $port.Protocol)`">$(E $_.DisplayName)</option>"
+        }) -join ''
         $hosts = (Get-GsmHost | ForEach-Object { "<option value=`"$(E $_.Name)`">$(E $_.Name) ($(E $_.Address))</option>" }) -join ''
         $body = @"
 <section><form method="post" action="/servers">$(Get-GsmCsrfFieldHtml)
@@ -121,14 +124,30 @@ Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
 <div><label for="game">Game</label><select id="game" name="game">$games</select></div>
 <div><label for="host">Host</label><select id="host" name="host">$hosts</select></div>
 <div><label for="memory">Geheugen (GB, leeg = minimum)</label><input id="memory" name="memory" type="number" min="1" max="256"></div>
-<div><label for="port">Poort (leeg = automatisch)</label><input id="port" name="port" type="number" min="1" max="65535"></div>
-<div><label for="password">Wachtwoord (optioneel, Unturned)</label><input id="password" name="password" type="password" autocomplete="new-password"></div>
+<div><label for="port">Poort (leeg = automatisch)</label><input id="port" name="port" type="number" min="1" max="65535">
+<div class="hint" id="portHint"></div></div>
+<div id="passwordField"><label for="password">Wachtwoord (optioneel)</label><input id="password" name="password" type="password" autocomplete="new-password">
+<div class="hint">Spelers hebben dit nodig om te verbinden.</div></div>
 <div><label for="autosave">Autosave (minuten, 0 = uit)</label><input id="autosave" name="autosave" type="number" min="0" value="15"></div>
 <div><label for="backupInterval">Back-up elke (minuten, 0 = uit)</label><input id="backupInterval" name="backupInterval" type="number" min="0" value="360"></div>
 <div><label for="retention">Back-ups bewaren</label><input id="retention" name="retention" type="number" min="1" max="100" value="7"></div>
 </div>
-<p><button class="primary">Installeren</button> <span class="hint">De eerste keer wordt het image gedownload; dat kan enkele minuten duren.</span></p>
+<p><button class="primary" data-busy="Bezig met installeren...">Installeren</button></p>
+<p class="hint">De eerste keer wordt het image gedownload; dat kan enkele minuten duren.</p>
+<div class="busy-note flash info">De server wordt ge&iuml;nstalleerd en gestart. Laat deze pagina open; je gaat vanzelf verder als het klaar is.</div>
 </form></section>
+<script>
+// Password only for games that support it; show the default port of the chosen game.
+const game = document.getElementById('game');
+function updateGame() {
+  const o = game.selectedOptions[0];
+  const pw = o.dataset.password === '1';
+  document.getElementById('passwordField').style.display = pw ? '' : 'none';
+  if (!pw) document.getElementById('password').value = '';
+  document.getElementById('portHint').textContent = 'Standaard ' + o.dataset.port + ', of de eerstvolgende vrije poort';
+}
+game.addEventListener('change', updateGame); updateGame();
+</script>
 "@
         Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title 'Nieuwe server' -Body $body -Active '/servers/new')
     }
@@ -153,35 +172,36 @@ Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
         $name = $WebEvent.Parameters['name']
         try { $s = Get-GameServer -Name $name } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message; Move-PodeResponseUrl -Url '/'; return }
         $n = [uri]::EscapeDataString($name)
+        $gameNames = Get-GsmGameNameMap
+        $game = if ($gameNames.ContainsKey($s.Game)) { $gameNames[$s.Game] } else { $s.Game }
         $health = try { $h = Test-GameServerHealth -Name $name; "Draait: $(if ($h.Running) {'ja'} else {'nee'}) &middot; Klaar: $(if ($h.Ready) {'ja'} else {'nee'})" } catch { "<span class=`"bad`">$(E $_.Exception.Message)</span>" }
         $backups = try { @(Get-GameServerBackup -Name $name) } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message; @() }
         $brows = foreach ($b in $backups) {
-            $restore = "<form method=`"post`" action=`"/servers/$n/restore`" class=`"inline`" onsubmit=`"return confirm('De huidige wereld wordt vervangen door deze back-up. Doorgaan?')`">$(Get-GsmCsrfFieldHtml)<input type=`"hidden`" name=`"backup`" value=`"$(E $b.Name)`"><button>Herstellen</button></form>"
-            "<tr><td>$(E $b.CreatedAt.ToString('yyyy-MM-dd HH:mm:ss'))</td><td>$(E $b.Label)</td><td>$(E $b.SizeMB) MB</td><td>$restore</td></tr>"
+            $restore = "<form method=`"post`" action=`"/servers/$n/restore`" class=`"inline`" onsubmit=`"return confirm('De huidige wereld wordt vervangen door deze back-up. Doorgaan?')`">$(Get-GsmCsrfFieldHtml)<input type=`"hidden`" name=`"backup`" value=`"$(E $b.Name)`"><button data-busy=`"Herstellen...`">Herstellen</button></form>"
+            "<tr><td data-label=`"Gemaakt`">$(E $b.CreatedAt.ToString('yyyy-MM-dd HH:mm:ss'))</td><td data-label=`"Soort`">$(E $b.Label)</td><td data-label=`"Grootte`">$(E $b.SizeMB) MB</td><td>$restore</td></tr>"
         }
         if (-not $brows) { $brows = '<tr><td colspan="4" class="muted">Nog geen back-ups.</td></tr>' }
         $logs = @(Get-GsmLog -Server $name -Since (Get-Date).AddDays(-2) -First 15)
         $lrows = foreach ($l in $logs) {
-            "<tr class=`"$(Get-GsmStatusClass $l.level)`"><td>$(E ([datetime]$l.timestamp).ToString('dd/MM HH:mm:ss'))</td><td>$(E $l.level)</td><td>$(E $l.user)</td><td>$(E $l.message)</td></tr>"
+            "<tr class=`"$(Get-GsmLevelClass $l.level)`"><td class=`"time`" data-label=`"Tijd`">$(E ([datetime]$l.timestamp).ToString('dd/MM HH:mm:ss'))</td><td data-label=`"Niveau`">$(E $l.level)</td><td data-label=`"Gebruiker`">$(E $l.user)</td><td data-label=`"Bericht`">$(E $l.message)</td></tr>"
         }
         $body = @"
-<section><table>
-<tr><th>Status</th><td><span class="badge $(Get-GsmStatusClass $s.Status)">$(E $s.Status)</span></td></tr>
-<tr><th>Game</th><td>$(E $s.Game)</td></tr><tr><th>Host</th><td>$(E $s.Host)</td></tr>
+<section id="status" data-live><table>
+<tr><th>Status</th><td>$(Get-GsmBadgeHtml $s.Status)$(if ($s.Error) { "<div class=`"hint bad`">$(E $s.Error)</div>" })</td></tr>
+<tr><th>Game</th><td>$(E $game)</td></tr><tr><th>Host</th><td>$(E $s.Host)</td></tr>
 <tr><th>Poorten</th><td>$(E $s.Ports)</td></tr><tr><th>Healthcheck</th><td>$health</td></tr>
 </table>
-<p>$(Get-GsmButtonHtml -Action "/servers/$n/start" -Label 'Start' -Class 'primary') $(Get-GsmButtonHtml -Action "/servers/$n/stop" -Label 'Stop')
-$(Get-GsmButtonHtml -Action "/servers/$n/save" -Label 'Opslaan') $(Get-GsmButtonHtml -Action "/servers/$n/backup" -Label 'Back-up maken')</p></section>
+<p>$(Get-GsmServerActionHtml -Name $name -Status $s.Status -Detail)</p></section>
 <section><h2>Console</h2>
 <form method="post" action="/servers/$n/console">$(Get-GsmCsrfFieldHtml)<label for="command">Commando</label>
-<input id="command" name="command" placeholder="say Hallo iedereen" required> <button>Versturen</button></form></section>
-<section><h2>Back-ups</h2><table><thead><tr><th>Gemaakt</th><th>Soort</th><th>Grootte</th><th></th></tr></thead><tbody>$($brows -join '')</tbody></table></section>
-<section><h2>Recente logs</h2><table><tbody>$($lrows -join '')</tbody></table><p><a href="/logs?server=$n">Alle logs van deze server</a></p></section>
+<input id="command" name="command" placeholder="say Hallo iedereen" required> <button data-busy="Versturen...">Versturen</button></form></section>
+<section><h2>Back-ups</h2><table class="cards"><thead><tr><th>Gemaakt</th><th>Soort</th><th>Grootte</th><th></th></tr></thead><tbody>$($brows -join '')</tbody></table></section>
+<section><h2>Recente logs</h2><table class="cards"><tbody>$($lrows -join '')</tbody></table><p><a href="/logs?server=$n">Alle logs van deze server</a></p></section>
 <section><h2>Verwijderen</h2>
 <form method="post" action="/servers/$n/remove" onsubmit="return confirm('Server $(E $name) verwijderen?')">$(Get-GsmCsrfFieldHtml)
 <label><input type="checkbox" name="keepData" value="1" checked> Wereld-data behouden</label>
 <label><input type="checkbox" name="removeBackups" value="1"> Ook de back-ups verwijderen</label>
-<p><button class="danger">Server verwijderen</button></p></form></section>
+<p><button class="danger" data-busy="Verwijderen...">Server verwijderen</button></p></form></section>
 "@
         Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title "Server $name" -Body $body)
     }
@@ -248,10 +268,10 @@ $(Get-GsmButtonHtml -Action "/servers/$n/save" -Label 'Opslaan') $(Get-GsmButton
             $online = if ($t -and $t.Online) { "<span class=`"badge ok`">Online</span> Docker $(E $t.DockerVersion)" } else { "<span class=`"badge bad`">Offline</span> <span class=`"hint bad`">$(E $t.Error)</span>" }
             $resText = if ($r) { "$(E $r.FreeMemoryGB) GB RAM vrij &middot; $(E $r.CpuCores) cores &middot; $(E $r.FreeDiskGB) GB schijf vrij" } else { '-' }
             $remove = Get-GsmButtonHtml -Action "/hosts/$([uri]::EscapeDataString($h.Name))/remove" -Label 'Verwijderen' -Class 'danger' -ConfirmText "Host $($h.Name) verwijderen?"
-            "<tr><td>$(E $h.Name)</td><td>$(E $h.Address)</td><td>$(E $h.Transport)</td><td>$online</td><td>$resText</td><td>$remove</td></tr>"
+            "<tr><td data-label=`"Naam`">$(E $h.Name)</td><td data-label=`"Adres`">$(E $h.Address)</td><td data-label=`"Verbinding`">$(E $h.Transport)</td><td data-label=`"Status`">$online</td><td data-label=`"Vrij`">$resText</td><td>$remove</td></tr>"
         }
         $body = @"
-<section><table><thead><tr><th>Naam</th><th>Adres</th><th>Verbinding</th><th>Status</th><th>Vrije resources</th><th></th></tr></thead><tbody>$($rows -join '')</tbody></table></section>
+<section><table class="cards"><thead><tr><th>Naam</th><th>Adres</th><th>Verbinding</th><th>Status</th><th>Vrije resources</th><th></th></tr></thead><tbody>$($rows -join '')</tbody></table></section>
 <section><h2>Host toevoegen</h2><form method="post" action="/hosts">$(Get-GsmCsrfFieldHtml)<div class="grid">
 <div><label for="hname">Naam</label><input id="hname" name="name" required></div>
 <div><label for="address">Adres</label><input id="address" name="address" required placeholder="192.168.1.20"></div>
@@ -290,7 +310,7 @@ $(Get-GsmButtonHtml -Action "/servers/$n/save" -Label 'Opslaan') $(Get-GsmButton
         if ($q['host']) { $filter.HostName = "$($q['host'])" }
         if ($q['server']) { $filter.Server = "$($q['server'])" }
         $rows = foreach ($l in @(Get-GsmLog @filter)) {
-            "<tr class=`"$(Get-GsmStatusClass $l.level)`"><td>$(E ([datetime]$l.timestamp).ToString('dd/MM HH:mm:ss'))</td><td>$(E $l.level)</td><td>$(E $l.user)</td><td>$(E $l.host)</td><td>$(E $l.server)</td><td>$(E $l.action)</td><td>$(E $l.result)</td><td>$(E $l.message)</td></tr>"
+            "<tr class=`"$(Get-GsmLevelClass $l.level)`"><td class=`"time`" data-label=`"Tijd`">$(E ([datetime]$l.timestamp).ToString('dd/MM HH:mm:ss'))</td><td data-label=`"Niveau`">$(E $l.level)</td><td data-label=`"Gebruiker`">$(E $l.user)</td><td data-label=`"Host`">$(E $l.host)</td><td data-label=`"Server`">$(E $l.server)</td><td data-label=`"Actie`">$(E $l.action)</td><td data-label=`"Resultaat`">$(E $l.result)</td><td data-label=`"Bericht`">$(E $l.message)</td></tr>"
         }
         if (-not $rows) { $rows = '<tr><td colspan="8" class="muted">Geen logregels voor deze filter.</td></tr>' }
         $levels = ('', 'DEBUG', 'INFO', 'WARNING', 'ERROR' | ForEach-Object { $sel = if ($_ -eq $q['level']) { ' selected' } else { '' }; "<option value=`"$_`"$sel>$(if ($_) { "$_ en hoger" } else { 'Alle' })</option>" }) -join ''
@@ -301,7 +321,7 @@ $(Get-GsmButtonHtml -Action "/servers/$n/save" -Label 'Opslaan') $(Get-GsmButton
 <div><label for="lserver">Server</label><input id="lserver" name="server" value="$(E $q['server'])"></div>
 <div><label for="days">Dagen</label><input id="days" name="days" type="number" min="1" max="30" value="$days"></div>
 <div><label>&nbsp;</label><button>Filteren</button></div></form></section>
-<section><table><thead><tr><th>Tijd</th><th>Niveau</th><th>Gebruiker</th><th>Host</th><th>Server</th><th>Actie</th><th>Resultaat</th><th>Bericht</th></tr></thead><tbody>$($rows -join '')</tbody></table></section>
+<section><table class="cards"><thead><tr><th>Tijd</th><th>Niveau</th><th>Gebruiker</th><th>Host</th><th>Server</th><th>Actie</th><th>Resultaat</th><th>Bericht</th></tr></thead><tbody>$($rows -join '')</tbody></table></section>
 "@
         Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title 'Logs' -Body $body -Active '/logs')
     }

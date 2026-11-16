@@ -50,7 +50,14 @@ function Invoke-GsmScheduledTask {
 
     # Once per day: the report of the previous day for every host.
     if ($script:LastReportDay -lt $Now.Date) {
-        try { New-GsmReport -Date $Now.Date.AddDays(-1) | Out-Null; $script:LastReportDay = $Now.Date }
+        try {
+            # Only hosts that do not have yesterday's report yet (the scheduler may restart during the day).
+            $yesterday = $Now.Date.AddDays(-1)
+            $done = @(Get-GsmReport | Where-Object { $_.Date -eq $yesterday } | ForEach-Object Host)
+            $missing = @(Get-GsmHost | ForEach-Object Name | Where-Object { $_ -notin $done })
+            if ($missing) { New-GsmReport -HostName $missing -Date $yesterday | Out-Null }
+            $script:LastReportDay = $Now.Date
+        }
         catch { $summary.Errors++; Write-GsmLog -Level ERROR -Message "Dagrapport maken mislukt: $($_.Exception.Message)" -Action 'Report' -Result 'Failed' }
     }
 

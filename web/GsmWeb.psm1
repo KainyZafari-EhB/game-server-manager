@@ -7,15 +7,73 @@ function E {
 }
 
 function Get-GsmStatusClass {
+    # Colour of a server/health status badge.
     param([string]$Status)
     switch ($Status) {
         { $_ -in 'Running', 'Healthy' } { 'ok'; break }
         { $_ -in 'Recovered', 'Starting' } { 'info'; break }
         'Stopped' { 'muted'; break }
-        { $_ -in 'Unknown', 'NotReady', 'WARNING' } { 'warn'; break }
-        { $_ -in 'INFO', 'DEBUG' } { 'muted'; break }
-        default { 'bad' }   # Crashed, Missing, GaveUp, ERROR
+        { $_ -in 'Unknown', 'NotReady' } { 'warn'; break }
+        default { 'bad' }   # Crashed, Missing, GaveUp
     }
+}
+
+function Get-GsmLevelClass {
+    # Colour of a log row: only warnings and errors stand out, normal lines stay readable.
+    param([string]$Level)
+    switch ($Level) {
+        'ERROR' { 'bad' }
+        'WARNING' { 'warn' }
+        'DEBUG' { 'muted' }
+        default { '' }
+    }
+}
+
+function Get-GsmStatusLabel {
+    # Dutch label for a status (the cmdlets keep the English values).
+    param([string]$Status)
+    $labels = @{
+        Running = 'Draait'; Stopped = 'Gestopt'; Crashed = 'Gecrasht'; Recovered = 'Hersteld'
+        Missing = 'Container ontbreekt'; Unknown = 'Onbekend (host onbereikbaar)'
+        Healthy = 'Gezond'; Starting = 'Start op'; NotReady = 'Niet klaar'; GaveUp = 'Opgegeven'
+    }
+    if ($labels.ContainsKey($Status)) { $labels[$Status] } else { $Status }
+}
+
+function Get-GsmBadgeHtml {
+    param([string]$Status)
+    "<span class=`"badge $(Get-GsmStatusClass $Status)`">$(E (Get-GsmStatusLabel $Status))</span>"
+}
+
+function Get-GsmGameNameMap {
+    # Game id -> display name, e.g. 'minecraft-java' -> 'Minecraft (Java Edition)'.
+    $map = @{}
+    foreach ($p in @(Get-GameProfile)) { $map[$p.Id] = $p.DisplayName }
+    $map
+}
+
+function Get-GsmServerActionHtml {
+    <#
+    .SYNOPSIS
+        Only the buttons that make sense for the current status.
+    #>
+    param([Parameter(Mandatory)][string]$Name, [string]$Status, [switch]$Detail)
+    $n = [uri]::EscapeDataString($Name)
+    $buttons = switch ($Status) {
+        { $_ -in 'Running', 'Recovered' } {
+            Get-GsmButtonHtml -Action "/servers/$n/stop" -Label 'Stop' -Busy 'Stoppen...'
+            if ($Detail) { Get-GsmButtonHtml -Action "/servers/$n/save" -Label 'Opslaan' -Busy 'Opslaan...' }
+            Get-GsmButtonHtml -Action "/servers/$n/backup" -Label 'Back-up' -Busy 'Back-up maken...'
+            break
+        }
+        'Unknown' { "<span class=`"hint`">Host niet bereikbaar</span>"; break }
+        'Missing' { "<span class=`"hint`">Container ontbreekt: verwijder de server en maak hem opnieuw aan</span>"; break }
+        default {
+            Get-GsmButtonHtml -Action "/servers/$n/start" -Label 'Start' -Class 'primary' -Busy 'Starten...'
+            Get-GsmButtonHtml -Action "/servers/$n/backup" -Label 'Back-up' -Busy 'Back-up maken...'
+        }
+    }
+    "<div class=`"actions`">$(@($buttons) -join ' ')</div>"
 }
 
 function Get-GsmCsrfFieldHtml {
@@ -23,10 +81,11 @@ function Get-GsmCsrfFieldHtml {
 }
 
 function Get-GsmButtonHtml {
-    # A one-button form (POST) with CSRF token.
-    param([string]$Action, [string]$Label, [string]$Class = '', [string]$ConfirmText)
+    # A one-button form (POST) with CSRF token. -Busy: button text while the action runs.
+    param([string]$Action, [string]$Label, [string]$Class = '', [string]$ConfirmText, [string]$Busy)
     $onSubmit = if ($ConfirmText) { " onsubmit=`"return confirm('$(E $ConfirmText)')`"" } else { '' }
-    "<form method=`"post`" action=`"$(E $Action)`" class=`"inline`"$onSubmit>$(Get-GsmCsrfFieldHtml)<button class=`"$Class`">$(E $Label)</button></form>"
+    $busyAttr = if ($Busy) { " data-busy=`"$(E $Busy)`"" } else { '' }
+    "<form method=`"post`" action=`"$(E $Action)`" class=`"inline`"$onSubmit>$(Get-GsmCsrfFieldHtml)<button class=`"$Class`"$busyAttr>$(E $Label)</button></form>"
 }
 
 function Invoke-GsmWebAction {
@@ -92,8 +151,34 @@ form.inline{display:inline}button{font:inherit;padding:.35rem .7rem;border-radiu
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button.danger{color:var(--bad);border-color:var(--bad)}button.link{border:0;background:none;color:var(--accent);padding:0 .3rem}
 label{display:block;margin:.5rem 0 .2rem;font-weight:600}input,select{font:inherit;padding:.4rem;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);width:100%;max-width:360px}
 input[type=checkbox]{width:auto}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.5rem 1rem}
+td.time{white-space:nowrap}.actions{display:flex;flex-wrap:wrap;gap:.35rem}button:disabled{opacity:.6;cursor:wait}
+.busy-note{display:none;margin-top:.5rem}.busy .busy-note{display:block}
+@media (max-width:700px){main{padding:.5rem}table.cards thead{display:none}table.cards tr{display:block;padding:.6rem 0;border-bottom:1px solid var(--line)}
+table.cards td{display:flex;gap:.6rem;border:0;padding:.2rem .3rem}table.cards td[data-label]::before{content:attr(data-label);min-width:6.5rem;color:var(--muted);font-size:.85rem;font-weight:600}
+nav .user{margin-left:0;width:100%}}
 pre.console{background:#0b0e11;color:#d1e7d1;padding:.7rem;border-radius:8px;white-space:pre-wrap}.hint{color:var(--muted);font-size:.85rem}
-</style></head><body>$nav<main><h1>$(E $Title)</h1>$flash$Body</main></body></html>
+</style></head><body>$nav<main><h1>$(E $Title)</h1>$flash$Body</main>
+<script>
+// Disable the button while an action runs (no double clicks) and show what is happening.
+document.addEventListener('submit', e => {
+  if (e.defaultPrevented) return;
+  const form = e.target;
+  form.classList.add('busy');
+  form.querySelectorAll('button').forEach(b => { if (b.dataset.busy) b.textContent = b.dataset.busy; b.disabled = true; });
+});
+// Refresh the parts marked data-live every 15 seconds, so crashes and restarts show up without reloading.
+setInterval(async () => {
+  const live = document.querySelectorAll('[data-live]');
+  if (!live.length || document.hidden || document.querySelector('form.busy')) return;
+  if (document.activeElement && document.activeElement.closest('[data-live]') && document.activeElement.tagName === 'INPUT') return;
+  try {
+    const r = await fetch(location.href, { credentials: 'same-origin' });
+    if (!r.ok || r.redirected) return;
+    const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+    live.forEach(el => { const fresh = doc.getElementById(el.id); if (fresh) el.replaceWith(fresh); });
+  } catch (err) { /* offline: try again next time */ }
+}, 15000);
+</script></body></html>
 "@
 }
 
