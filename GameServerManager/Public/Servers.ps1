@@ -1,0 +1,284 @@
+function New-GameServer {
+    <#
+    .SYNOPSIS
+        Installs a new game server in a Docker container on a chosen host.
+    .DESCRIPTION
+        Checks the name, the host's free RAM/CPU/disk and the ports before anything is created.
+        If a check fails, nothing is created and the error says why
+        (for example "Onvoldoende RAM: 2 GB vrij, 4 GB nodig").
+    .PARAMETER Port
+        Optional host ports per profile port name, e.g. @{ game = 25570 }.
+        Ports you leave out get the profile default or the next free port.
+    .EXAMPLE
+        New-GameServer -Name survival -Game minecraft-java -HostName local -MemoryGB 4
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string]$Game,
+        [Parameter(Mandatory)][string]$HostName,
+        [hashtable]$Port = @{},
+        [securestring]$Password,
+        [ValidateRange(1, 256)][int]$MemoryGB,
+        [ValidateRange(0, 1440)][int]$AutosaveMinutes = 15,
+        [ValidateRange(0, 10080)][int]$BackupIntervalMinutes = 360,
+        [ValidateRange(1, 100)][int]$BackupRetention = 7,
+        [switch]$NoStart
+    )
+
+    $log = @{ HostName = $HostName; Server = $Name; Action = 'NewServer' }
+
+    if (-not (Test-GsmServerName $Name)) {
+        throw "Ongeldige servernaam '$Name': gebruik 2-31 kleine letters, cijfers of '-', beginnend met een letter of cijfer."
+    }
+    if (Get-GsmServerRecord -Name $Name) {
+        throw "Er bestaat al een server met de naam '$Name'."
+    }
+
+    $gameProfile = Get-GameProfile -Id $Game
+    $gsmHost = Get-GsmHost -Name $HostName
+    $settings = Get-GsmSetting
+
+    # 1. Resources
+    if (-not $MemoryGB) { $MemoryGB = $gameProfile.MinResources.MemoryGB }
+    $required = @{
+        MemoryGB = [math]::Max($MemoryGB, $gameProfile.MinResources.MemoryGB)
+        CpuCores = $gameProfile.MinResources.CpuCores
+        DiskGB   = $gameProfile.MinResources.DiskGB
+    }
+    $available = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.Resources
+    $check = Test-GsmResourceRequirement -Available $available -Required $required
+    if (-not $check.Ok) {
+        $reason = $check.Problems -join '; '
+        Write-GsmLog -Level WARNING -Message "Server '$Name' niet aangemaakt op '$HostName': $reason" @log -Result 'Rejected'
+        throw "Server '$Name' niet aangemaakt op host '$HostName'. $reason"
+    }
+
+    # 2. Ports: bound on the host + reserved by our other servers on that host (also stopped ones)
+    $used = [System.Collections.Generic.List[string]]::new()
+    foreach ($p in @(Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.UsedPorts)) { $used.Add($p) }
+    foreach ($other in @(Get-GsmServerRecord | Where-Object Host -eq $HostName)) {
+        foreach ($p in @($other.Ports)) { $used.Add("$($p.Protocol)/$($p.HostPort)") }
+    }
+    try {
+        $ports = Resolve-GsmPortMapping -ProfilePorts $gameProfile.Ports -Requested $Port -UsedPorts $used -SearchRange $settings.PortSearchRange
+    }
+    catch {
+        Write-GsmLog -Level WARNING -Message "Server '$Name' niet aangemaakt: $($_.Exception.Message)" @log -Result 'Rejected'
+        throw "Server '$Name' niet aangemaakt op host '$HostName'. $($_.Exception.Message)"
+    }
+
+    # 3. Container spec
+    $environment = @{}
+    if ($gameProfile.PSObject.Properties['Environment'] -and $gameProfile.Environment) {
+        foreach ($k in $gameProfile.Environment.Keys) { $environment[$k] = [string]$gameProfile.Environment[$k] }
+    }
+    if ($gameProfile.PSObject.Properties['MemoryEnv'] -and $gameProfile.MemoryEnv) {
+        $environment[$gameProfile.MemoryEnv.Name] = $gameProfile.MemoryEnv.Format -f $MemoryGB
+    }
+    $plainPassword = $null
+    if ($Password) {
+        $plainPassword = [System.Net.NetworkCredential]::new('', $Password).Password
+        if ($gameProfile.PSObject.Properties['PasswordEnv'] -and $gameProfile.PasswordEnv) {
+            $environment[$gameProfile.PasswordEnv] = $plainPassword
+        }
+        else {
+            Write-GsmLog -Level WARNING -Message "Game '$Game' ondersteunt (nog) geen serverwachtwoord; het wachtwoord wordt bewaard maar niet toegepast." @log -Result 'Warning'
+        }
+    }
+
+    $containerName = Get-GsmContainerName $Name
+    $volumeName = Get-GsmVolumeName $Name
+    $spec = @{
+        ContainerName = $containerName
+        Image         = $gameProfile.Image
+        Volume        = $volumeName
+        DataPath      = $gameProfile.DataPath
+        Interactive   = [bool]($gameProfile.PSObject.Properties['Interactive'] -and $gameProfile.Interactive)
+        Ports         = @($ports | ForEach-Object { "$($_.HostPort):$($_.ContainerPort)/$($_.Protocol)" })
+        Environment   = $environment
+        Labels        = @{ 'gsm.managed' = 'true'; 'gsm.server' = $Name; 'gsm.game' = $Game }
+    }
+
+    $portText = ($ports | ForEach-Object { "$($_.Name) $($_.Protocol.ToUpper()) $($_.HostPort)" }) -join ', '
+    if (-not $PSCmdlet.ShouldProcess("$Name op $HostName ($portText)", 'Gameserver aanmaken')) { return }
+
+    # 4. Create; clean up the container if anything after this point fails
+    try {
+        $containerId = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.CreateContainer -ArgumentList @(, $spec)
+        $record = [ordered]@{
+            Name            = $Name
+            Game            = $Game
+            Host            = $HostName
+            Container       = $containerName
+            ContainerId     = $containerId
+            Volume          = $volumeName
+            Ports           = @($ports)
+            MemoryGB        = $MemoryGB
+            Password        = $plainPassword
+            AutosaveMinutes = $AutosaveMinutes
+            Backup          = [ordered]@{ IntervalMinutes = $BackupIntervalMinutes; Retention = $BackupRetention }
+            DesiredState    = 'Stopped'
+            RestartAttempts = @()
+            LastRecoveredAt = $null
+            LastStartedBy   = $null
+            CreatedAt       = (Get-Date).ToString('o')
+            CreatedBy       = Get-GsmAuditUser
+        }
+        Save-GsmServerRecord -Record $record
+    }
+    catch {
+        $err = $_.Exception.Message
+        try {
+            Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.RemoveContainer -ArgumentList $containerName, $volumeName, $true | Out-Null
+        }
+        catch { Write-GsmLog -Level WARNING -Message "Opruimen na mislukte installatie mislukt: $($_.Exception.Message)" @log -Result 'Failed' }
+        Remove-GsmServerRecord -Name $Name
+        Write-GsmLog -Level ERROR -Message "Installatie van '$Name' mislukt: $err" @log -Result 'Failed'
+        throw "Installatie van '$Name' mislukt: $err"
+    }
+
+    Write-GsmLog -Message "Server '$Name' ($Game) aangemaakt op '$HostName' met poorten $portText" @log -Result 'Success'
+
+    if (-not $NoStart) {
+        Start-GameServer -Name $Name | Out-Null
+    }
+    Get-GameServer -Name $Name
+}
+
+function Get-GameServer {
+    <#
+    .SYNOPSIS
+        Lists game servers with their live status, querying all hosts in parallel.
+    .DESCRIPTION
+        Status: Running, Stopped, Crashed (stopped while it should run), Recovered
+        (restarted by the monitor), Missing (container gone) or Unknown (host unreachable).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0)][string[]]$Name,
+        [string]$HostName
+    )
+
+    $records = @(Get-GsmServerRecord)
+    if ($Name) {
+        $missing = @($Name | Where-Object { $_ -notin @($records | ForEach-Object Name) })
+        if ($missing) { throw "Onbekende server(s): $($missing -join ', ')" }
+        $records = @($records | Where-Object Name -in $Name)
+    }
+    if ($HostName) { $records = @($records | Where-Object Host -eq $HostName) }
+    if (-not $records) { return }
+
+    $hostNames = @($records.Host | Sort-Object -Unique)
+    $knownHosts = @(Get-GsmHost)
+    $hosts = @($knownHosts | Where-Object Name -in $hostNames)
+    $stateByHost = @{}
+    $errorByHost = @{}
+    if ($hosts) {
+        foreach ($r in Invoke-GsmOnHost -GsmHost $hosts -ScriptBlock $script:HostScript.ContainerState) {
+            if ($r.Success) { $stateByHost[$r.Host] = @($r.Output) }
+            else { $errorByHost[$r.Host] = $r.Error }
+        }
+    }
+
+    foreach ($rec in $records | Sort-Object Host, Name) {
+        $reachable = $stateByHost.ContainsKey($rec.Host)
+        $container = if ($reachable) { $stateByHost[$rec.Host] | Where-Object { $_ -and $_.Container -eq $rec.Container } | Select-Object -First 1 } else { $null }
+        [pscustomobject]@{
+            PSTypeName   = 'Gsm.GameServer'
+            Name         = $rec.Name
+            Game         = $rec.Game
+            Host         = $rec.Host
+            Status       = Get-GsmServerStatus -Record $rec -Container $container -HostReachable $reachable
+            Ports        = (@($rec.Ports) | ForEach-Object { "$($_.Protocol)/$($_.HostPort)" }) -join ', '
+            DesiredState = $rec.DesiredState
+            StartedAt    = if ($container) { $container.StartedAt } else { $null }
+            ExitCode     = if ($container -and -not $container.Running) { $container.ExitCode } else { $null }
+            Error        = if ($errorByHost.ContainsKey($rec.Host)) { $errorByHost[$rec.Host] } elseif ($rec.Host -notin @($knownHosts | ForEach-Object Name)) { "Host '$($rec.Host)' staat niet meer in hosts.csv" } else { $null }
+        }
+    }
+}
+
+function Start-GameServer {
+    <#
+    .SYNOPSIS
+        Starts one or more game servers (hosts are handled in parallel).
+    .EXAMPLE
+        Get-GameServer | Where-Object Status -eq 'Stopped' | Start-GameServer
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param([Parameter(Mandatory, ValueFromPipeline, ValueFromPipelineByPropertyName)][string[]]$Name)
+    begin { $all = [System.Collections.Generic.List[string]]::new() }
+    process { foreach ($n in $Name) { if ($PSCmdlet.ShouldProcess($n, 'Start')) { $all.Add($n) } } }
+    end { if ($all.Count) { Invoke-GsmServerAction -Name $all -Action Start } }
+}
+
+function Stop-GameServer {
+    <#
+    .SYNOPSIS
+        Stops one or more game servers gracefully (hosts are handled in parallel).
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param([Parameter(Mandatory, ValueFromPipeline, ValueFromPipelineByPropertyName)][string[]]$Name)
+    begin { $all = [System.Collections.Generic.List[string]]::new() }
+    process { foreach ($n in $Name) { if ($PSCmdlet.ShouldProcess($n, 'Stop')) { $all.Add($n) } } }
+    end { if ($all.Count) { Invoke-GsmServerAction -Name $all -Action Stop } }
+}
+
+function Remove-GameServer {
+    <#
+    .SYNOPSIS
+        Removes a game server's container and, unless -KeepData is given, its world data.
+    #>
+    [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory, ValueFromPipeline, ValueFromPipelineByPropertyName)][string[]]$Name,
+        [switch]$KeepData
+    )
+    process {
+        foreach ($n in $Name) {
+            $rec = Get-GsmServerRecord -Name $n
+            if (-not $rec) { throw "Onbekende server '$n'." }
+            $what = if ($KeepData) { 'Container verwijderen (data behouden)' } else { 'Container EN wereld-data verwijderen' }
+            if (-not $PSCmdlet.ShouldProcess("$n op $($rec.Host)", $what)) { continue }
+
+            $gsmHost = Get-GsmHost -Name $rec.Host
+            try {
+                Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.RemoveContainer -ArgumentList $rec.Container, $rec.Volume, (-not $KeepData) | Out-Null
+            }
+            catch {
+                Write-GsmLog -Level ERROR -Message "Verwijderen van '$n' mislukt: $($_.Exception.Message)" -HostName $rec.Host -Server $n -Action 'RemoveServer' -Result 'Failed'
+                throw
+            }
+            Remove-GsmServerRecord -Name $n
+            Write-GsmLog -Message "Server '$n' verwijderd (data behouden: $([bool]$KeepData))" -HostName $rec.Host -Server $n -Action 'RemoveServer' -Result 'Success'
+        }
+    }
+}
+
+function Test-GameServerHealth {
+    <#
+    .SYNOPSIS
+        Healthcheck: is the container running and has the profile's "ready" line appeared?
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory, ValueFromPipeline, ValueFromPipelineByPropertyName)][string[]]$Name)
+    process {
+        foreach ($n in $Name) {
+            $rec = Get-GsmServerRecord -Name $n
+            if (-not $rec) { throw "Onbekende server '$n'." }
+            $gameProfile = Get-GameProfile -Id $rec.Game
+            $gsmHost = Get-GsmHost -Name $rec.Host
+            $h = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.Health -ArgumentList $rec.Container, $gameProfile.ReadyPattern
+            [pscustomobject]@{
+                PSTypeName = 'Gsm.Health'
+                Name       = $n
+                Host       = $rec.Host
+                Running    = $h.Running
+                Ready      = $h.Ready
+                Healthy    = ($h.Running -and $h.Ready)
+                ExitCode   = $h.ExitCode
+            }
+        }
+    }
+}
