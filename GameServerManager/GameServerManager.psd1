@@ -22,6 +22,8 @@
         'Invoke-GameServerMonitor', 'Invoke-GsmScheduledTask', 'Start-GsmScheduler'
         # Reports
         'New-GsmReport', 'Get-GsmReport'
+        # Web interface users
+        'Set-GsmWebUser', 'Get-GsmWebUser', 'Remove-GsmWebUser', 'Test-GsmWebCredential'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()
