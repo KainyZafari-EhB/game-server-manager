@@ -13,23 +13,25 @@ function Send-GameServerCommand {
         [Parameter(Mandatory, ValueFromPipelineByPropertyName)][string]$Name,
         [Parameter(Mandatory)][string]$Command
     )
-    $rec = Get-GsmServerRecord -Name $Name
-    if (-not $rec) { throw "Onbekende server '$Name'." }
-    $gameProfile = Get-GameProfile -Id $rec.Game
-    $prefix = Get-GsmConsolePrefix -GameProfile $gameProfile
-    if ($null -eq $prefix) { throw "Game '$($rec.Game)' ondersteunt (nog) geen console-commando's." }
-    if (-not $PSCmdlet.ShouldProcess($Name, "Commando '$Command'")) { return }
+    process {
+        $rec = Get-GsmServerRecord -Name $Name
+        if (-not $rec) { throw "Onbekende server '$Name'." }
+        $gameProfile = Get-GameProfile -Id $rec.Game
+        $prefix = Get-GsmConsolePrefix -GameProfile $gameProfile
+        if ($null -eq $prefix) { throw "Game '$($rec.Game)' ondersteunt (nog) geen console-commando's." }
+        if (-not $PSCmdlet.ShouldProcess($Name, "Commando '$Command'")) { return }
 
-    $gsmHost = Get-GsmHost -Name $rec.Host
-    try {
-        $answer = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.ExecCommand -ArgumentList $rec.Container, $prefix, $Command
+        $gsmHost = Get-GsmHost -Name $rec.Host
+        try {
+            $answer = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.ExecCommand -ArgumentList $rec.Container, $prefix, $Command
+        }
+        catch {
+            Write-GsmLog -Level ERROR -Message "Commando '$Command' op '$Name' mislukt: $($_.Exception.Message)" -HostName $rec.Host -Server $Name -Action 'SendCommand' -Result 'Failed'
+            throw
+        }
+        Write-GsmLog -Message "Commando '$Command' uitgevoerd op '$Name'" -HostName $rec.Host -Server $Name -Action 'SendCommand' -Result 'Success'
+        $answer
     }
-    catch {
-        Write-GsmLog -Level ERROR -Message "Commando '$Command' op '$Name' mislukt: $($_.Exception.Message)" -HostName $rec.Host -Server $Name -Action 'SendCommand' -Result 'Failed'
-        throw
-    }
-    Write-GsmLog -Message "Commando '$Command' uitgevoerd op '$Name'" -HostName $rec.Host -Server $Name -Action 'SendCommand' -Result 'Success'
-    $answer
 }
 
 function Save-GameServer {

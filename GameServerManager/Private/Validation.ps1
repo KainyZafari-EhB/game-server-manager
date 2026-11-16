@@ -17,6 +17,13 @@ function Test-GsmGameProfile {
         if ($p.Protocol -notin 'tcp', 'udp') { $problems.Add("poort '$($p.Name)': protocol moet tcp of udp zijn") }
         if ([int]$p.ContainerPort -lt 1 -or [int]$p.DefaultHostPort -lt 1) { $problems.Add("poort '$($p.Name)': ongeldig poortnummer") }
     }
+    foreach ($bp in @($GameProfile['BackupPaths'])) {
+        if ($null -eq $bp) { continue }
+        # Paths end up in a shell command inside the helper container, so keep them plain.
+        if ($bp -notmatch '^[A-Za-z0-9._][A-Za-z0-9._/-]*$' -or $bp -match '\.\.') {
+            $problems.Add("BackupPaths: ongeldig pad '$bp'")
+        }
+    }
     if ($GameProfile['MinResources']) {
         foreach ($r in 'MemoryGB', 'CpuCores', 'DiskGB') {
             if (-not $GameProfile.MinResources.ContainsKey($r)) { $problems.Add("MinResources mist '$r'") }

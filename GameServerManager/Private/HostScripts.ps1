@@ -153,3 +153,50 @@ $script:HostScript.ExecCommand = {
     if ($LASTEXITCODE -ne 0) { throw "Commando '$Command' mislukt: $(($out | Out-String).Trim())" }
     ($out | Out-String).Trim()
 }
+
+# --- Backups -------------------------------------------------------------------
+# Backups live in a Docker volume on the host (/backups/<server>/<file>.tar.gz) and a
+# small helper container runs tar. This works the same on Windows and Linux hosts.
+# The sh scripts avoid double quotes on purpose: Windows PowerShell 5.1 mangles them
+# when passing arguments to native programs. All values are validated beforehand.
+
+$script:HostScript.BackupCreate = {
+    param([string]$Volume, [string]$BackupVolume, [string]$Server, [string]$FileName, [string[]]$Paths, [string]$HelperImage)
+    $sh = 'mkdir -p /backups/$S && cd /data && set -- && for p in $PATHS; do if [ -e $p ]; then set -- $@ $p; fi; done; ' +
+          'if [ $# -eq 0 ]; then exit 3; fi; tar czf /backups/$S/$F $@ && stat -c %s /backups/$S/$F'
+    $out = & docker run --rm -v ($Volume + ':/data:ro') -v ($BackupVolume + ':/backups') `
+        -e ('S=' + $Server) -e ('F=' + $FileName) -e ('PATHS=' + ($Paths -join ' ')) $HelperImage sh -c $sh 2>&1
+    if ($LASTEXITCODE -eq 3) { throw 'Geen data gevonden om te back-uppen (is de server al eens gestart?)' }
+    if ($LASTEXITCODE -ne 0) { throw "Back-up mislukt: $(($out | Out-String).Trim())" }
+    [long]("$(@($out)[-1])".Trim())
+}
+
+# Returns lines "<file> <size in bytes>".
+$script:HostScript.BackupList = {
+    param([string]$BackupVolume, [string]$Server, [string]$HelperImage)
+    $sh = 'if [ -d /backups/$S ]; then cd /backups/$S && for f in *.tar.gz; do if [ -e $f ]; then echo $f $(stat -c %s $f); fi; done; fi'
+    $out = & docker run --rm -v ($BackupVolume + ':/backups:ro') -e ('S=' + $Server) $HelperImage sh -c $sh 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Back-ups oplijsten mislukt: $(($out | Out-String).Trim())" }
+    $out | ForEach-Object { "$_" } | Where-Object { $_ -match '\.tar\.gz \d+$' }
+}
+
+$script:HostScript.BackupDelete = {
+    param([string]$BackupVolume, [string]$Server, [string[]]$Files, [bool]$All, [string]$HelperImage)
+    if ($All) { $sh = 'rm -rf /backups/$S' } else { $sh = 'cd /backups/$S && rm -f $FILES' }
+    $out = & docker run --rm -v ($BackupVolume + ':/backups') -e ('S=' + $Server) -e ('FILES=' + ($Files -join ' ')) $HelperImage sh -c $sh 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Back-ups verwijderen mislukt: $(($out | Out-String).Trim())" }
+}
+
+# Replaces the backed-up paths in the data volume with the contents of the backup.
+$script:HostScript.BackupRestore = {
+    param([string]$Volume, [string]$BackupVolume, [string]$Server, [string]$FileName, [string[]]$Paths, [string]$HelperImage)
+    $whole = '0'
+    if ($Paths -contains '.') { $whole = '1' }
+    $sh = 'test -f /backups/$S/$F || exit 4; ' +
+          'if [ $WHOLE = 1 ]; then find /data -mindepth 1 -delete; else for p in $PATHS; do rm -rf /data/$p; done; fi; ' +
+          'tar xzf /backups/$S/$F -C /data'
+    $out = & docker run --rm -v ($Volume + ':/data') -v ($BackupVolume + ':/backups:ro') `
+        -e ('S=' + $Server) -e ('F=' + $FileName) -e ('PATHS=' + ($Paths -join ' ')) -e ('WHOLE=' + $whole) $HelperImage sh -c $sh 2>&1
+    if ($LASTEXITCODE -eq 4) { throw "Back-upbestand '$FileName' niet gevonden op de host." }
+    if ($LASTEXITCODE -ne 0) { throw "Restore mislukt: $(($out | Out-String).Trim())" }
+}

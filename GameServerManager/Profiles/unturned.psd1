@@ -30,6 +30,9 @@
 
     MinResources = @{ MemoryGB = 2; CpuCores = 1; DiskGB = 6 }
 
+    # Servers/<name>/ holds the world (Level), players and config (Commands.dat).
+    BackupPaths  = @('Servers')
+
     # UNVERIFIED: check against real server output once Docker runs, then adjust.
     ReadyPattern = 'Loading level: 100%'
 

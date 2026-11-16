@@ -24,6 +24,10 @@
 
     MinResources = @{ MemoryGB = 2; CpuCores = 1; DiskGB = 5 }
 
+    # What a backup contains (relative to DataPath): the worlds and the config files.
+    BackupPaths  = @('world', 'world_nether', 'world_the_end', 'server.properties',
+                     'ops.json', 'whitelist.json', 'banned-players.json', 'banned-ips.json')
+
     # Example: [Server thread/INFO]: Done (12.345s)! For help, type "help"
     ReadyPattern = 'Done \(\d+[.,]\d+s\)! For help'
 

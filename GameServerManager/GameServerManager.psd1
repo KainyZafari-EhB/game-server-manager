@@ -16,6 +16,8 @@
         # Servers
         'New-GameServer', 'Get-GameServer', 'Start-GameServer', 'Stop-GameServer', 'Remove-GameServer',
         'Test-GameServerHealth', 'Send-GameServerCommand', 'Save-GameServer'
+        # Backups
+        'Backup-GameServer', 'Get-GameServerBackup', 'Restore-GameServer'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()

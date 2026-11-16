@@ -234,11 +234,13 @@ function Remove-GameServer {
     <#
     .SYNOPSIS
         Removes a game server's container and, unless -KeepData is given, its world data.
+        Backups are kept unless -RemoveBackups is given.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param(
         [Parameter(Mandatory, ValueFromPipeline, ValueFromPipelineByPropertyName)][string[]]$Name,
-        [switch]$KeepData
+        [switch]$KeepData,
+        [switch]$RemoveBackups
     )
     process {
         foreach ($n in $Name) {
@@ -250,13 +252,17 @@ function Remove-GameServer {
             $gsmHost = Get-GsmHost -Name $rec.Host
             try {
                 Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.RemoveContainer -ArgumentList $rec.Container, $rec.Volume, (-not $KeepData) | Out-Null
+                if ($RemoveBackups) {
+                    $cfg = (Get-GsmSetting).Backup
+                    Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.BackupDelete -ArgumentList $cfg.Volume, $n, ([string[]]@()), $true, $cfg.HelperImage | Out-Null
+                }
             }
             catch {
                 Write-GsmLog -Level ERROR -Message "Verwijderen van '$n' mislukt: $($_.Exception.Message)" -HostName $rec.Host -Server $n -Action 'RemoveServer' -Result 'Failed'
                 throw
             }
             Remove-GsmServerRecord -Name $n
-            Write-GsmLog -Message "Server '$n' verwijderd (data behouden: $([bool]$KeepData))" -HostName $rec.Host -Server $n -Action 'RemoveServer' -Result 'Success'
+            Write-GsmLog -Message "Server '$n' verwijderd (data behouden: $([bool]$KeepData), back-ups verwijderd: $([bool]$RemoveBackups))" -HostName $rec.Host -Server $n -Action 'RemoveServer' -Result 'Success'
         }
     }
 }

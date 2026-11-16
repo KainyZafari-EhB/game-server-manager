@@ -10,6 +10,8 @@ $script:DefaultSettings = [ordered]@{
     HealthCheckIntervalSeconds = 60
     Restart                    = [ordered]@{ MaxAttempts = 3; WindowMinutes = 30 }
     Web                        = [ordered]@{ Address = 'localhost'; Port = 8080 }
+    # Backups are kept per host in this Docker volume; HelperImage runs tar.
+    Backup                     = [ordered]@{ Volume = 'gsm-backups'; HelperImage = 'alpine:3.20' }
 }
 
 function Get-GsmConfigRoot {
