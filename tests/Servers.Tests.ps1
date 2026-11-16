@@ -1,0 +1,141 @@
+BeforeAll {
+    . (Join-Path $PSScriptRoot 'TestHelper.ps1')
+    Initialize-GsmTestEnvironment
+
+    # Fake host: plenty of resources, port 25565 already bound. Docker calls are recorded
+    # in $script:FakeHost (Pester 6 runs mock bodies in the test file's scope).
+    function Set-FakeHost {
+        param([double]$FreeMemoryGB = 16, [string[]]$UsedPorts = @('tcp/25565'))
+        $script:HS = InModuleScope GameServerManager { $script:HostScript }
+        $script:FakeHost = @{ Mem = $FreeMemoryGB; Used = $UsedPorts; Calls = [System.Collections.Generic.List[string]]::new(); LastSpec = $null }
+        Mock Invoke-GsmOnSingleHost -ModuleName GameServerManager -MockWith {
+            $fake = $script:FakeHost
+            # Identify which host script was sent (Pester hands the mock a copy, so compare text).
+            $kind = $script:HS.Keys | Where-Object { $script:HS[$_].ToString() -eq $ScriptBlock.ToString() }
+            if ($kind -eq 'Resources') {
+                [pscustomobject]@{ FreeMemoryGB = $fake.Mem; CpuCores = 4; FreeDiskGB = 100 }
+            }
+            elseif ($kind -eq 'UsedPorts') { $fake.Used }
+            elseif ($kind -eq 'CreateContainer') { $fake.Calls.Add('create'); $fake.LastSpec = $ArgumentList[0]; 'abc123' }
+            elseif ($kind -eq 'RemoveContainer') { $fake.Calls.Add("remove:$($ArgumentList[2])") }
+            else { throw 'unexpected host script' }
+        }
+        Mock Invoke-GsmOnHost -ModuleName GameServerManager -MockWith {
+            foreach ($h in $GsmHost) {
+                if ($ScriptBlock.ToString() -eq $script:HS.ContainerState.ToString()) {
+                    $out = foreach ($f in Get-ChildItem (Join-Path $env:GSM_HOME 'servers') -Filter *.json) {
+                        $r = Get-Content $f -Raw | ConvertFrom-Json
+                        [pscustomobject]@{ Server = $r.Name; Container = $r.Container; Running = ($r.DesiredState -eq 'Running'); ExitCode = 0; StartedAt = 'now' }
+                    }
+                    [pscustomobject]@{ Host = $h.Name; Success = $true; Output = $out; Error = $null }
+                }
+                else {
+                    $script:FakeHost.Calls.Add("hostaction:$($h.Name)")
+                    [pscustomobject]@{ Host = $h.Name; Success = $true; Output = $null; Error = $null }
+                }
+            }
+        }
+    }
+    function Get-FakeCall { $script:FakeHost.Calls }
+    function Get-FakeSpec { $script:FakeHost.LastSpec }
+}
+AfterAll { Clear-GsmTestEnvironment }
+
+Describe 'New-GameServer' {
+    BeforeEach {
+        Get-ChildItem (Join-Path $env:GSM_HOME 'servers') -Filter *.json -ErrorAction SilentlyContinue | Remove-Item
+        Set-FakeHost
+    }
+
+    It 'creates and starts a Minecraft server, skipping the bound default port' {
+        $s = New-GameServer -Name 'survival' -Game 'minecraft-java' -HostName 'local'
+        $s.Status | Should -Be 'Running'
+        $s.Ports | Should -Be 'tcp/25566'
+        Get-FakeCall | Should -Contain 'create'
+        $spec = Get-FakeSpec
+        $spec.Environment.EULA | Should -Be 'TRUE'
+        $spec.Environment.MEMORY | Should -Be '2G'
+        $spec.Labels.'gsm.server' | Should -Be 'survival'
+    }
+
+    It 'does not create anything when RAM is insufficient and says why' {
+        Set-FakeHost -FreeMemoryGB 2
+        { New-GameServer -Name 'big' -Game 'minecraft-java' -HostName 'local' -MemoryGB 4 -WarningAction SilentlyContinue } |
+            Should -Throw '*Onvoldoende RAM: 2 GB vrij, 4 GB nodig*'
+        Get-FakeCall | Should -Not -Contain 'create'
+        Get-GameServer | Should -BeNullOrEmpty
+    }
+
+    It 'gives two servers on one host different ports' {
+        New-GameServer -Name 'one' -Game 'unturned' -HostName 'local' -NoStart | Out-Null
+        $two = New-GameServer -Name 'two' -Game 'unturned' -HostName 'local' -NoStart
+        $two.Ports | Should -Be 'udp/27017, udp/27018'
+        $two.Status | Should -Be 'Stopped'
+    }
+
+    It 'refuses a duplicate name' {
+        New-GameServer -Name 'dup' -Game 'minecraft-java' -HostName 'local' -NoStart | Out-Null
+        { New-GameServer -Name 'dup' -Game 'minecraft-java' -HostName 'local' } | Should -Throw '*bestaat al*'
+    }
+
+    It 'refuses an invalid name before contacting the host' {
+        { New-GameServer -Name 'Bad Name' -Game 'minecraft-java' -HostName 'local' } | Should -Throw '*Ongeldige servernaam*'
+        Should -Invoke Invoke-GsmOnSingleHost -ModuleName GameServerManager -Times 0
+    }
+
+    It 'refuses a requested port that is in use' {
+        { New-GameServer -Name 'clash' -Game 'minecraft-java' -HostName 'local' -Port @{ game = 25565 } -WarningAction SilentlyContinue } |
+            Should -Throw '*TCP 25565 is al in gebruik*'
+    }
+
+    It 'cleans up when container creation fails' {
+        Mock Invoke-GsmOnSingleHost -ModuleName GameServerManager -ParameterFilter { $ScriptBlock.ToString() -eq $script:HS.CreateContainer.ToString() } -MockWith { throw 'pull failed' }
+        { New-GameServer -Name 'broken' -Game 'minecraft-java' -HostName 'local' } | Should -Throw '*Installatie van*mislukt*'
+        Get-FakeCall | Should -Contain 'remove:True'
+        Get-GameServer | Where-Object Name -eq 'broken' | Should -BeNullOrEmpty
+    }
+
+    It 'writes an audit entry with the acting user' {
+        Set-GsmAuditUser -UserName 'vriend1'
+        New-GameServer -Name 'audited' -Game 'minecraft-java' -HostName 'local' -NoStart | Out-Null
+        (Get-GsmLog -Server 'audited' | Where-Object action -eq 'NewServer').user | Should -Be 'vriend1'
+        Set-GsmAuditUser -UserName ''
+    }
+}
+
+Describe 'Start/Stop/Remove-GameServer' {
+    BeforeAll {
+        Get-ChildItem (Join-Path $env:GSM_HOME 'servers') -Filter *.json | Remove-Item
+        Set-FakeHost
+        New-GameServer -Name 'alpha' -Game 'minecraft-java' -HostName 'local' -NoStart | Out-Null
+    }
+
+    It 'start sets the desired state to Running' {
+        Start-GameServer -Name 'alpha'
+        (Get-GameServer -Name 'alpha').Status | Should -Be 'Running'
+    }
+
+    It 'stop sets the desired state to Stopped (so it is not seen as a crash)' {
+        Get-GameServer -Name 'alpha' | Stop-GameServer
+        (Get-GameServer -Name 'alpha').Status | Should -Be 'Stopped'
+    }
+
+    It 'reports failures per server without throwing for the others' {
+        Mock Invoke-GsmOnHost -ModuleName GameServerManager -MockWith {
+            [pscustomobject]@{ Host = 'local'; Success = $false; Output = $null; Error = 'docker down' }
+        }
+        Start-GameServer -Name 'alpha' -ErrorVariable err -ErrorAction SilentlyContinue
+        "$err" | Should -BeLike '*docker down*'
+    }
+
+    It 'throws for an unknown server' {
+        { Start-GameServer -Name 'ghost' } | Should -Throw '*Onbekende server*'
+    }
+
+    It 'remove keeps data with -KeepData and deletes the record' {
+        Set-FakeHost
+        Remove-GameServer -Name 'alpha' -KeepData -Confirm:$false
+        Get-FakeCall | Should -Contain 'remove:False'
+        { Get-GameServer -Name 'alpha' } | Should -Throw '*Onbekende server*'
+    }
+}
