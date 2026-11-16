@@ -18,6 +18,8 @@
         'Test-GameServerHealth', 'Send-GameServerCommand', 'Save-GameServer'
         # Backups
         'Backup-GameServer', 'Get-GameServerBackup', 'Restore-GameServer'
+        # Monitoring
+        'Invoke-GameServerMonitor'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()

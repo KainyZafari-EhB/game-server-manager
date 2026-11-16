@@ -35,6 +35,8 @@
 
     # UNVERIFIED: check against real server output once Docker runs, then adjust.
     ReadyPattern = 'Loading level: 100%'
+    # First start downloads the game through SteamCMD (several GB).
+    StartupTimeoutSeconds = 1800
 
     Console      = @{ Method = 'Attach' }
     Commands     = @{

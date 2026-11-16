@@ -200,3 +200,38 @@ $script:HostScript.BackupRestore = {
     if ($LASTEXITCODE -eq 4) { throw "Back-upbestand '$FileName' niet gevonden op de host." }
     if ($LASTEXITCODE -ne 0) { throw "Restore mislukt: $(($out | Out-String).Trim())" }
 }
+
+# --- Monitoring -----------------------------------------------------------------
+# One call per host checks all its servers. Items: Container, ReadyPattern, KnownReadyStart.
+# When the server was already seen ready for this same start (KnownReadyStart), the logs
+# are not read again, so long-running servers stay cheap to check.
+$script:HostScript.MonitorState = {
+    param([object[]]$Items)
+    foreach ($i in $Items) {
+        $json = & docker inspect $i.Container 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            [pscustomobject]@{ Container = $i.Container; Exists = $false; Running = $false; Ready = $false; ExitCode = $null; StartedAt = $null; UptimeSeconds = $null }
+            continue
+        }
+        $st = (($json | Out-String) | ConvertFrom-Json)[0].State
+        $startedText = "$($st.StartedAt)"
+        if ($st.StartedAt -is [datetime]) { $startedText = $st.StartedAt.ToUniversalTime().ToString('o') }
+        $ready = $false
+        $uptime = $null
+        if ($st.Running) {
+            $started = [DateTimeOffset]::Parse(($startedText -replace '(\.\d{7})\d+', '$1'), [Globalization.CultureInfo]::InvariantCulture)
+            $uptime = [int]([DateTimeOffset]::UtcNow - $started).TotalSeconds
+            if ($i.KnownReadyStart -and $i.KnownReadyStart -eq $startedText) {
+                $ready = $true
+            }
+            else {
+                $logs = & docker logs --since $startedText $i.Container 2>&1 | Out-String
+                $ready = [regex]::IsMatch($logs, $i.ReadyPattern)
+            }
+        }
+        [pscustomobject]@{
+            Container = $i.Container; Exists = $true; Running = [bool]$st.Running; Ready = $ready
+            ExitCode = [int]$st.ExitCode; StartedAt = $startedText; UptimeSeconds = $uptime
+        }
+    }
+}
