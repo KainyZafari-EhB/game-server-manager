@@ -8,7 +8,7 @@ Vak: System Automation & Scripting.
 - PowerShell 7.4+ op de control node (de machine waarop je de module draait)
 - Docker op elke host
 - Remote hosts: PowerShell Remoting via WinRM (Windows) of SSH
-- Ontwikkeling: modules `Pester` (5+) en later `Pode`
+- Modules: `Pode` (webinterface), en voor ontwikkeling `Pester` (5+) en `PSScriptAnalyzer`
 
 ## Snel starten
 
@@ -44,6 +44,30 @@ Invoke-GameServerMonitor                      # één ronde: healthcheck + autom
 Start-GsmScheduler                            # lus: monitor, autosaves, geplande back-ups, logrotatie (Ctrl+C stopt)
 ```
 
+Unturned (één UDP-poort, 27015) met wachtwoord:
+
+```powershell
+New-GameServer -Name vrienden -Game unturned -HostName local -Password (Read-Host -AsSecureString 'Wachtwoord')
+Send-GameServerCommand vrienden 'say Hallo'   # Unturned leest alleen commando's van een terminal; de module
+                                              # geeft de server er een via /tmp/console.in in de container
+```
+
+Webinterface en rapporten:
+
+```powershell
+Set-GsmWebUser -UserName kainy -Password (Read-Host -AsSecureString 'Wachtwoord')   # eenmalig
+./web/Start-GsmWeb.ps1                     # http://localhost:8080, draait ook de scheduler
+./web/Start-GsmWeb.ps1 -Address 0.0.0.0    # bereikbaar vanaf andere apparaten in het netwerk
+
+New-GsmReport                              # HTML-rapport per host van vandaag (de scheduler maakt elke dag dat van gisteren)
+Get-GsmReport
+```
+
+De webinterface toont alleen wat de cmdlets teruggeven: servers met status (fouten in rood), installeren,
+starten/stoppen, console, back-ups en restore, verwijderen, hosts met vrije resources, logs met filter
+en de rapporten. Elke actie komt in de audit trail met de aangemelde gebruiker. Wachtwoorden worden
+als PBKDF2-hash in `users.json` bewaard; formulieren zijn beschermd met een CSRF-token.
+
 Per server instelbaar bij `New-GameServer`: `-AutosaveMinutes` (standaard 15), `-BackupIntervalMinutes` (360)
 en `-BackupRetention` (7 back-ups). In `settings.json`: `Restart.MaxAttempts` (3) binnen `Restart.WindowMinutes` (30).
 
@@ -55,18 +79,22 @@ en `-BackupRetention` (7 back-ups). In `settings.json`: `Restart.MaxAttempts` (3
 | Linux/macOS | `~/.config/gameservermanager` |
 | Overschrijven | omgevingsvariabele `GSM_HOME` |
 
-Inhoud: `settings.json`, `hosts.csv` (Name, Address, Transport, User), `servers/<naam>.json`,
-`logs/<host>/gsm-<datum>.jsonl` (logbestanden per host, met rotatie), `profiles/` (eigen game-profielen).
+Inhoud: `settings.json`, `hosts.csv` (Name, Address, Transport, User, Port, KeyFile), `servers/<naam>.json`,
+`logs/<host>/gsm-<datum>.jsonl` (logbestanden per host, met rotatie), `logs/<host>/status-<datum>.jsonl`
+(statusmetingen voor de uptime), `reports/<host>/report-<datum>.html`, `users.json` (webgebruikers),
+`web-secret.txt` (sessiesleutel) en `profiles/` (eigen game-profielen).
 
 ## Structuur
 
 ```
 GameServerManager/
-  Public/      cmdlets voor de gebruiker (en later de webinterface)
+  Public/      cmdlets voor de gebruiker en de webinterface
   Private/     interne functies: config, logging, remoting, validatie, serveropslag
   Private/HostScripts.ps1   script blocks die OP de host draaien (Docker-aanroepen)
   Profiles/    game-profielen als data (.psd1)
+web/           webinterface (Pode): Start-GsmWeb.ps1 (routes) en GsmWeb.psm1 (HTML-hulpfuncties)
 tests/         Pester-tests (Docker en Remoting zijn gemockt)
+tests/Integration/   tests met echte Docker, plus RemoteHost/ (Dockerfile van de gesimuleerde tweede host)
 ```
 
 Ontwerpkeuzes:
@@ -80,22 +108,31 @@ Ontwerpkeuzes:
 - **Pure beslislogica** (poorten, resources, monitorbeslissing, retentie, planning) staat los van Docker-aanroepen,
   zodat ze met unit tests te controleren is.
 - **Nieuwe game = nieuw profiel** in `profiles/`, zonder codewijziging.
+- **De webinterface bevat geen eigen logica**: elke route roept een cmdlet aan en toont het resultaat,
+  zodat alles wat in de browser kan ook in PowerShell kan.
 
 ## Tests
 
 ```powershell
-./Invoke-Tests.ps1            # of: ./Invoke-Tests.ps1 -CodeCoverage
+./Invoke-Tests.ps1                 # unit tests (geen Docker nodig)
+./Invoke-Tests.ps1 -Integration    # ook de tests met echte Docker: Minecraft lokaal, en een tweede
+                                   # host via SSH (een container met eigen Docker, sshd en pwsh)
+./Invoke-Tests.ps1 -CodeCoverage
 ```
 
 ## Status
 
-Klaar: config, logging/audit, hosts (CSV, WinRM/SSH, parallel), resource- en poortcontrole, profielen,
-installeren/starten/stoppen/verwijderen, status, healthcheck, console-commando's, autosaves, back-ups
-(handmatig/gepland, retentie, restore), monitor met automatische herstart, scheduler. 94 Pester-tests.
-Getest met echte Docker op één host (Minecraft).
+Alle onderdelen uit het projectvoorstel zijn gebouwd en getest:
+127 unit tests en 12 integratietests met echte Docker (6 lokaal, 6 op een tweede host via SSH).
 
-Nog te doen (MVP):
-- [ ] Webinterface met login (Pode), die ook de scheduler draait
-- [ ] Dagelijks HTML-rapport per host
-- [ ] Unturned: wachtwoord via `Commands.dat`, "klaar"-regel verifiëren met echte serveroutput, autosave/console
-- [ ] Testen met een tweede host (SSH/WinRM)
+Met echte servers getest:
+- Minecraft: installeren, klaar-regel, console, autosave, back-up en restore, crash met automatische
+  herstart, nette stop (exitcode 0), verwijderen
+- Unturned: installeren, klaar-regel, wachtwoord (gecontroleerd met een A2S-query), console, opslaan,
+  back-up en restore van de wereld, crash met herstart, nette stop via `shutdown` (exitcode 0)
+- Tweede host via SSH: parallelle controle, installeren, console, crash en herstart, onbereikbare host
+  (status Unknown), verwijderen. De tweede host is een gesimuleerde host (container), geen tweede pc.
+- Webinterface: login, alle pagina's en acties, CSRF-bescherming, foutmeldingen, audit-gebruiker
+- Dagrapport: uptime, crashes, herstarts en back-ups uit echte monitorrondes
+
+Niet getest: een Windows-host via WinRM.

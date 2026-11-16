@@ -15,7 +15,9 @@ Describe 'Web users' {
     It 'never stores the password itself' {
         Get-Content (Join-Path $env:GSM_HOME 'users.json') -Raw | Should -Not -Match 'Correct-Horse-1'
     }
-    It 'logs failed logins' {
+    It 'logs successful and failed logins' {
+        Test-GsmWebCredential -UserName 'kainy' -Password (S 'Correct-Horse-1') | Out-Null
+        (Get-GsmLog | Where-Object { $_.action -eq 'Login' -and $_.result -eq 'Success' }) | Should -Not -BeNullOrEmpty
         Test-GsmWebCredential -UserName 'kainy' -Password (S 'nope-nope') | Out-Null
         (Get-GsmLog | Where-Object action -eq 'Login' | Select-Object -First 1).result | Should -Be 'Failed'
     }

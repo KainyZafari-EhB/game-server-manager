@@ -88,7 +88,7 @@ function Remove-GsmWebUser {
 function Test-GsmWebCredential {
     <#
     .SYNOPSIS
-        True when user name and password match (constant-time comparison). Logs failed logins.
+        True when user name and password match (constant-time comparison). Logs every login attempt.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -99,7 +99,10 @@ function Test-GsmWebCredential {
         $hash = Get-GsmPasswordHash -Password $Password -Salt ([Convert]::FromBase64String($user.Salt)) -Iterations $user.Iterations
         $ok = Test-GsmBytesEqual -A $hash -B ([Convert]::FromBase64String($user.Hash))
     }
-    if (-not $ok) {
+    if ($ok) {
+        Write-GsmLog -Message "Aangemeld als '$UserName'" -Action 'Login' -Result 'Success'
+    }
+    else {
         Write-GsmLog -Level WARNING -Message "Mislukte aanmelding voor '$UserName'" -Action 'Login' -Result 'Failed' -WarningAction SilentlyContinue
     }
     $ok
