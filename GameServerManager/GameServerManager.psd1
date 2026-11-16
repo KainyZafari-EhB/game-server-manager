@@ -1,0 +1,23 @@
+@{
+    RootModule        = 'GameServerManager.psm1'
+    ModuleVersion     = '0.1.0'
+    GUID              = '6d3f6f52-6c1e-4a57-9a3e-2f1b6c9e8d41'
+    Author            = 'Kainy Zafari'
+    Description       = 'Beheert gameservers in Docker-containers over meerdere hosts via PowerShell Remoting.'
+    PowerShellVersion = '7.2'
+
+    FunctionsToExport = @(
+        # Config & logging
+        'Initialize-GsmConfig', 'Get-GsmSetting', 'Get-GsmLog', 'Invoke-GsmLogRotation', 'Set-GsmAuditUser'
+        # Hosts
+        'Get-GsmHost', 'Add-GsmHost', 'Remove-GsmHost', 'Test-GsmHost', 'Get-GsmHostResource'
+        # Game profiles
+        'Get-GameProfile'
+        # Servers
+        'New-GameServer', 'Get-GameServer', 'Start-GameServer', 'Stop-GameServer', 'Remove-GameServer',
+        'Test-GameServerHealth'
+    )
+    CmdletsToExport   = @()
+    VariablesToExport = @()
+    AliasesToExport   = @()
+}

@@ -1,0 +1,55 @@
+# Configuration lives OUTSIDE the repository:
+#   $env:GSM_HOME, otherwise %APPDATA%\GameServerManager (Windows)
+#   or $XDG_CONFIG_HOME/gameservermanager (~/.config/gameservermanager) elsewhere.
+
+$script:DefaultSettings = [ordered]@{
+    LogLevel                   = 'INFO'
+    LogRetentionDays           = 14
+    StopTimeoutSeconds         = 60
+    PortSearchRange            = 50
+    HealthCheckIntervalSeconds = 60
+    Restart                    = [ordered]@{ MaxAttempts = 3; WindowMinutes = 30 }
+    Web                        = [ordered]@{ Address = 'localhost'; Port = 8080 }
+}
+
+function Get-GsmConfigRoot {
+    if ($env:GSM_HOME) { return $env:GSM_HOME }
+    if ($IsWindows) { return Join-Path $env:APPDATA 'GameServerManager' }
+    $base = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { Join-Path $HOME '.config' }
+    Join-Path $base 'gameservermanager'
+}
+
+function Get-GsmPath {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateSet('Root', 'Settings', 'Hosts', 'Servers', 'Logs', 'Profiles')]
+        [string]$Name
+    )
+    $root = Get-GsmConfigRoot
+    if (-not (Test-Path (Join-Path $root 'settings.json'))) {
+        Initialize-GsmConfig | Out-Null
+    }
+    switch ($Name) {
+        'Root'     { $root }
+        'Settings' { Join-Path $root 'settings.json' }
+        'Hosts'    { Join-Path $root 'hosts.csv' }
+        'Servers'  { Join-Path $root 'servers' }
+        'Logs'     { Join-Path $root 'logs' }
+        'Profiles' { Join-Path $root 'profiles' }
+    }
+}
+
+# Recursively fills in keys missing from $Target with values from $Defaults.
+function Merge-GsmHashtable {
+    param([System.Collections.IDictionary]$Target, [System.Collections.IDictionary]$Defaults)
+    foreach ($key in $Defaults.Keys) {
+        if (-not $Target.Contains($key)) {
+            $Target[$key] = $Defaults[$key]
+        }
+        elseif ($Target[$key] -is [System.Collections.IDictionary] -and $Defaults[$key] -is [System.Collections.IDictionary]) {
+            $null = Merge-GsmHashtable -Target $Target[$key] -Defaults $Defaults[$key]
+        }
+    }
+    $Target
+}

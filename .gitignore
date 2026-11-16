@@ -1,0 +1,7 @@
+# Config, passwords and logs live outside the repo (see README), but never commit these if they end up here:
+settings.json
+hosts.csv
+servers/
+logs/
+*.jsonl
+testResults.xml
