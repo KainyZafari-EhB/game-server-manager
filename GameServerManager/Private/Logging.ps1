@@ -5,6 +5,13 @@ function Get-GsmAuditUser {
     [Environment]::UserName
 }
 
+function Get-GsmLogFolder {
+    param([string]$HostName)
+    # Host names are validated when added, but keep the path safe regardless.
+    $folder = if ($HostName -and $HostName -match '^[A-Za-z0-9_-]+$') { $HostName } else { '_control' }
+    Join-Path (Get-GsmPath -Name Logs) $folder
+}
+
 function Write-GsmLog {
     <#
     .SYNOPSIS
@@ -37,7 +44,10 @@ function Write-GsmLog {
         message   = $Message
     }
     $line = $entry | ConvertTo-Json -Compress
-    $file = Join-Path (Get-GsmPath -Name Logs) ('gsm-{0:yyyy-MM-dd}.jsonl' -f $now)
+    # One folder per host (logs/<host>/), with its own daily files and rotation.
+    $dir = Get-GsmLogFolder -HostName $HostName
+    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $file = Join-Path $dir ('gsm-{0:yyyy-MM-dd}.jsonl' -f $now)
 
     # Several runspaces (web routes, scheduled tasks) may log at once: retry on a locked file.
     for ($attempt = 1; $attempt -le 5; $attempt++) {

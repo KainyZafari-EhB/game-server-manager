@@ -70,6 +70,33 @@ Describe 'Logging' {
         $entries[0].message | Should -Be 'boom'
     }
 
+    It 'writes each host to its own log folder' {
+        InModuleScope GameServerManager {
+            Write-GsmLog -Message 'a' -HostName 'pc-a' -Server 'sa'
+            Write-GsmLog -Message 'b' -HostName 'pc-b' -Server 'sb'
+            Write-GsmLog -Message 'c' -Server 'sc'
+        }
+        $logs = Join-Path $env:GSM_HOME 'logs'
+        Get-ChildItem (Join-Path $logs 'pc-a') -Filter 'gsm-*.jsonl' | Should -HaveCount 1
+        Get-ChildItem (Join-Path $logs '_control') -Filter 'gsm-*.jsonl' | Should -HaveCount 1
+        (Get-GsmLog -HostName 'pc-a').server | Should -Be @('sa')
+        (Get-GsmLog).server | Should -Contain 'sb'
+    }
+
+    It 'never uses an unsafe host name as a folder' {
+        InModuleScope GameServerManager { Write-GsmLog -Message 'x' -HostName '../evil' -Server 'ev' }
+        Join-Path $env:GSM_HOME 'evil' | Should -Not -Exist
+        (Get-GsmLog -Server 'ev').host | Should -Be '../evil'
+    }
+
+    It 'rotation removes old files in every host folder' {
+        $old2 = Join-Path $env:GSM_HOME 'logs' 'pc-a' 'gsm-2000-01-01.jsonl'
+        '{}' | Set-Content $old2
+        (Get-Item $old2).LastWriteTime = (Get-Date).AddDays(-30)
+        Invoke-GsmLogRotation
+        $old2 | Should -Not -Exist
+    }
+
     It 'rotation removes files older than the retention period' {
         $old = Join-Path $env:GSM_HOME 'logs' 'gsm-2000-01-01.jsonl'
         '{}' | Set-Content $old

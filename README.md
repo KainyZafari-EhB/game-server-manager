@@ -56,7 +56,7 @@ en `-BackupRetention` (7 back-ups). In `settings.json`: `Restart.MaxAttempts` (3
 | Overschrijven | omgevingsvariabele `GSM_HOME` |
 
 Inhoud: `settings.json`, `hosts.csv` (Name, Address, Transport, User), `servers/<naam>.json`,
-`logs/gsm-<datum>.jsonl`, `profiles/` (eigen game-profielen).
+`logs/<host>/gsm-<datum>.jsonl` (logbestanden per host, met rotatie), `profiles/` (eigen game-profielen).
 
 ## Structuur
 

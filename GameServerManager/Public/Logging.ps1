@@ -1,7 +1,7 @@
 function Get-GsmLog {
     <#
     .SYNOPSIS
-        Reads structured log entries, newest first, with optional filters.
+        Reads structured log entries (all hosts, or one host with -HostName), newest first.
     .EXAMPLE
         Get-GsmLog -Level ERROR -Since (Get-Date).AddDays(-1)
     #>
@@ -15,7 +15,10 @@ function Get-GsmLog {
         [int]$First = 500
     )
 
-    $files = Get-ChildItem -Path (Get-GsmPath -Name Logs) -Filter 'gsm-*.jsonl' -File |
+    # With -HostName only that host's folder is read; otherwise all hosts.
+    $root = if ($HostName) { Get-GsmLogFolder -HostName $HostName } else { Get-GsmPath -Name Logs }
+    if (-not (Test-Path $root)) { return }
+    $files = Get-ChildItem -Path $root -Filter 'gsm-*.jsonl' -File -Recurse |
         Where-Object { $_.LastWriteTime -ge $Since.Date } |
         Sort-Object Name -Descending
 
@@ -41,14 +44,14 @@ function Get-GsmLog {
 function Invoke-GsmLogRotation {
     <#
     .SYNOPSIS
-        Deletes log files older than LogRetentionDays.
+        Deletes log files older than LogRetentionDays, in every host folder.
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param()
 
     $days = (Get-GsmSetting).LogRetentionDays
     $cutoff = (Get-Date).Date.AddDays(-$days)
-    Get-ChildItem -Path (Get-GsmPath -Name Logs) -Filter 'gsm-*.jsonl' -File |
+    Get-ChildItem -Path (Get-GsmPath -Name Logs) -Filter 'gsm-*.jsonl' -File -Recurse |
         Where-Object { $_.LastWriteTime -lt $cutoff } |
         ForEach-Object {
             if ($PSCmdlet.ShouldProcess($_.Name, 'Remove old log file')) {
