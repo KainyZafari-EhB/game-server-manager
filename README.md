@@ -44,13 +44,24 @@ Invoke-GameServerMonitor                      # één ronde: healthcheck + autom
 Start-GsmScheduler                            # lus: monitor, autosaves, geplande back-ups, logrotatie (Ctrl+C stopt)
 ```
 
-Unturned (één UDP-poort, 27015) met wachtwoord:
+Unturned (één UDP-poort, 27015) met wachtwoord en Steam login token:
 
 ```powershell
-New-GameServer -Name vrienden -Game unturned -HostName local -Password (Read-Host -AsSecureString 'Wachtwoord')
+New-GameServer -Name vrienden -Game unturned -HostName local `
+    -Password (Read-Host -AsSecureString 'Wachtwoord') -LoginToken (Read-Host -AsSecureString 'GSLT')
+Get-GameServerJoinInfo vrienden               # adres, Server Code, en wat nog ontbreekt om te verbinden
+Set-GameServerLoginToken vrienden -LoginToken (Read-Host -AsSecureString 'GSLT') -Restart   # later instellen
 Send-GameServerCommand vrienden 'say Hallo'   # Unturned leest alleen commando's van een terminal; de module
                                               # geeft de server er een via /tmp/console.in in de container
 ```
+
+De server draait als internetserver. Vrienden verbinden met de **Server Code** (Play → Connect),
+zonder port forwarding, maar alleen als de server een **Steam login token (GSLT)** heeft; zonder token
+kunnen alleen spelers in hetzelfde netwerk verbinden. Iedere gebruiker maakt zijn eigen token:
+zie [docs/unturned-gslt.md](docs/unturned-gslt.md).
+
+Minecraft heeft geen Server Code: spelers verbinden met `IP:poort`. Over het internet kan dat met
+port forwarding van de TCP-poort, of via een VPN zoals Tailscale.
 
 Webinterface en rapporten:
 
@@ -129,10 +140,12 @@ Met echte servers getest:
 - Minecraft: installeren, klaar-regel, console, autosave, back-up en restore, crash met automatische
   herstart, nette stop (exitcode 0), verwijderen
 - Unturned: installeren, klaar-regel, wachtwoord (gecontroleerd met een A2S-query), console, opslaan,
-  back-up en restore van de wereld, crash met herstart, nette stop via `shutdown` (exitcode 0)
+  back-up en restore van de wereld, crash met herstart, nette stop via `shutdown` (exitcode 0),
+  internetmodus met Server Code, login token instellen/verwijderen, herkennen van een ongeldige token
 - Tweede host via SSH: parallelle controle, installeren, console, crash en herstart, onbereikbare host
   (status Unknown), verwijderen. De tweede host is een gesimuleerde host (container), geen tweede pc.
 - Webinterface: login, alle pagina's en acties, CSRF-bescherming, foutmeldingen, audit-gebruiker
 - Dagrapport: uptime, crashes, herstarts en back-ups uit echte monitorrondes
 
-Niet getest: een Windows-host via WinRM.
+Niet getest: een Windows-host via WinRM, en een echte Unturned-speler die verbindt (met een geldige
+token en de Server Code); dat vraagt een Unturned-client en een eigen token.

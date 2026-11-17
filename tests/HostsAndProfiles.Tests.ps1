@@ -97,3 +97,15 @@ Describe 'Get-GameProfile' {
         'Done (12.345s)! For help, type "help"' | Should -Match (Get-GameProfile -Id 'minecraft-java').ReadyPattern
     }
 }
+
+
+Describe 'Built-in profiles' {
+    It 'loads every profile file in the module (a broken one would be skipped silently)' {
+        $files = Get-ChildItem (Join-Path $PSScriptRoot '..' 'GameServerManager' 'Profiles') -Filter *.psd1
+        foreach ($f in $files) {
+            { Import-PowerShellDataFile $f.FullName } | Should -Not -Throw -Because $f.Name
+        }
+        $loaded = @(Get-GameProfile -WarningAction SilentlyContinue | Where-Object { $_.Source -in $files.FullName })
+        $loaded.Count | Should -Be $files.Count
+    }
+}

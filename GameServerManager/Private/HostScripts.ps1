@@ -254,6 +254,38 @@ $script:HostScript.MonitorState = {
     }
 }
 
+# Removes the "Key ..." line from a config file inside the data volume (if present).
+$script:HostScript.RemoveConfigLine = {
+    param([string]$Volume, [string]$Path, [string]$Key, [string]$HelperImage)
+    $sh = 'set -f; [ -f /data/$P ] || exit 0; grep -v ^$K /data/$P > /tmp/c; cat /tmp/c > /data/$P'
+    $out = & docker run --rm -v ($Volume + ':/data') -e ('P=' + $Path) -e ('K=' + $Key) $HelperImage sh -c $sh 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Configuratie aanpassen mislukt: $(($out | Out-String).Trim())" }
+}
+
+# Last match of a regex in the log of the current run (since the container started); returns
+# the first group, e.g. the Server Code. $null when not found (yet).
+$script:HostScript.LogMatch = {
+    param([string]$Container, [string]$Pattern)
+    $started = & docker inspect -f '{{.State.StartedAt}}' $Container 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Container $Container niet gevonden" }
+    $esc = [char]27
+    $found = $null
+    foreach ($line in (& docker logs --since ("$started".Trim()) $Container 2>&1)) {
+        $m = [regex]::Match(("$line" -replace "$esc\[[0-9;?]*[A-Za-z]", ''), $Pattern)
+        if ($m.Success) { $found = $m.Groups[1].Value }
+    }
+    $found
+}
+
+# The host's own IPv4 addresses in the local network (no loopback, no Docker bridges).
+$script:HostScript.Addresses = {
+    [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() |
+        Where-Object { $_.OperationalStatus -eq 'Up' -and $_.NetworkInterfaceType -ne 'Loopback' -and $_.Name -notmatch '^(docker|br-|veth|vEthernet)' } |
+        ForEach-Object { $_.GetIPProperties().UnicastAddresses } |
+        Where-Object { $_.Address.AddressFamily -eq 'InterNetwork' } |
+        ForEach-Object { $_.Address.ToString() }
+}
+
 # Sets "Key value" in a config file inside the data volume (replaces an existing Key line).
 # The value is passed as an env var and only used unquoted with globbing off, so it is
 # never interpreted by the shell; callers only allow values without spaces.

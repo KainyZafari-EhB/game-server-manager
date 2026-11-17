@@ -19,6 +19,8 @@ function New-GameServer {
         [Parameter(Mandatory)][string]$HostName,
         [hashtable]$Port = @{},
         [securestring]$Password,
+        # Steam Game Server Login Token (Unturned): needed to join over the Internet. See docs/unturned-gslt.md
+        [securestring]$LoginToken,
         [ValidateRange(1, 256)][int]$MemoryGB,
         [ValidateRange(0, 1440)][int]$AutosaveMinutes = 15,
         [ValidateRange(0, 10080)][int]$BackupIntervalMinutes = 360,
@@ -46,6 +48,16 @@ function New-GameServer {
         }
         if (-not $hasPasswordFile -and -not $hasPasswordEnv) {
             throw "Game '$Game' ondersteunt geen serverwachtwoord (Minecraft: gebruik een whitelist)."
+        }
+    }
+    $plainToken = $null
+    if ($LoginToken) {
+        $plainToken = [System.Net.NetworkCredential]::new('', $LoginToken).Password
+        if (-not ($gameProfile.PSObject.Properties['LoginTokenFile'] -and $gameProfile.LoginTokenFile)) {
+            throw "Game '$Game' gebruikt geen Steam login token (GSLT)."
+        }
+        if (-not (Test-GsmLoginTokenValue $plainToken)) {
+            throw 'Ongeldige login token: verwacht 16-64 letters en cijfers (kopieer de token van steamcommunity.com/dev/managegameservers).'
         }
     }
     $gsmHost = Get-GsmHost -Name $HostName
@@ -121,6 +133,11 @@ function New-GameServer {
             Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.SetConfigLine -ArgumentList $volumeName,
                 (Expand-GsmProfileValue -Value $pf.Path -ServerName $Name), $pf.Key, $plainPassword, $settings.Backup.HelperImage | Out-Null
         }
+        if ($plainToken) {
+            $tf = $gameProfile.LoginTokenFile
+            Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.SetConfigLine -ArgumentList $volumeName,
+                (Expand-GsmProfileValue -Value $tf.Path -ServerName $Name), $tf.Key, $plainToken, $settings.Backup.HelperImage | Out-Null
+        }
         $record = [ordered]@{
             Name            = $Name
             Game            = $Game
@@ -142,6 +159,8 @@ function New-GameServer {
             LastBackup      = $null
             LastMonitorStatus = $null
             ReadyForStart   = $null
+            # Only whether a token is set; the token itself stays in the server's own config file.
+            LoginTokenSet   = [bool]$plainToken
             CreatedAt       = (Get-Date).ToString('o')
             CreatedBy       = Get-GsmAuditUser
         }
@@ -305,6 +324,139 @@ function Test-GameServerHealth {
                 Healthy    = ($h.Running -and $h.Ready)
                 ExitCode   = $h.ExitCode
             }
+        }
+    }
+}
+
+function Set-GameServerLoginToken {
+    <#
+    .SYNOPSIS
+        Sets, replaces or removes (-Clear) the Steam Game Server Login Token (GSLT) of an Unturned server.
+    .DESCRIPTION
+        The server reads the token when it starts. With -Restart a running server is stopped
+        and started again right away. A wrong token blocks the server completely (it waits for
+        Steam forever), so -Clear removes it again. How to get a token: docs/unturned-gslt.md
+    .EXAMPLE
+        Set-GameServerLoginToken -Name vrienden -LoginToken (Read-Host -AsSecureString 'GSLT') -Restart
+    .EXAMPLE
+        Set-GameServerLoginToken -Name vrienden -Clear -Restart
+    #>
+    [CmdletBinding(SupportsShouldProcess, DefaultParameterSetName = 'Set')]
+    param(
+        [Parameter(Mandatory, Position = 0)][string]$Name,
+        [Parameter(Mandatory, ParameterSetName = 'Set')][securestring]$LoginToken,
+        [Parameter(Mandatory, ParameterSetName = 'Clear')][switch]$Clear,
+        [switch]$Restart
+    )
+    $rec = Get-GsmServerRecord -Name $Name
+    if (-not $rec) { throw "Onbekende server '$Name'." }
+    $gameProfile = Get-GameProfile -Id $rec.Game
+    if (-not ($gameProfile.PSObject.Properties['LoginTokenFile'] -and $gameProfile.LoginTokenFile)) {
+        throw "Game '$($rec.Game)' gebruikt geen Steam login token (GSLT)."
+    }
+    $plain = $null
+    if (-not $Clear) {
+        $plain = [System.Net.NetworkCredential]::new('', $LoginToken).Password
+        if (-not (Test-GsmLoginTokenValue $plain)) {
+            throw 'Ongeldige login token: verwacht 16-64 letters en cijfers (kopieer de token van steamcommunity.com/dev/managegameservers).'
+        }
+    }
+    $what = if ($Clear) { 'Steam login token verwijderen' } else { 'Steam login token instellen' }
+    if (-not $PSCmdlet.ShouldProcess($Name, $what)) { return }
+
+    $log = @{ HostName = $rec.Host; Server = $Name; Action = 'SetLoginToken' }
+    $tf = $gameProfile.LoginTokenFile
+    $path = Expand-GsmProfileValue -Value $tf.Path -ServerName $Name
+    $helper = (Get-GsmSetting).Backup.HelperImage
+    $gsmHost = Get-GsmHost -Name $rec.Host
+    if ($Clear) {
+        Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.RemoveConfigLine -ArgumentList $rec.Volume, $path, $tf.Key, $helper | Out-Null
+    }
+    else {
+        Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.SetConfigLine -ArgumentList $rec.Volume, $path, $tf.Key, $plain, $helper | Out-Null
+    }
+    $rec.LoginTokenSet = -not $Clear
+    Save-GsmServerRecord -Record $rec
+    $done = if ($Clear) { 'verwijderd' } else { 'ingesteld' }
+    Write-GsmLog -Message "Steam login token $done voor '$Name'" @log -Result 'Success'
+
+    $running = (Get-GameServer -Name $Name).Status -in 'Running', 'Recovered'
+    if ($running -and $Restart) {
+        Stop-GameServer -Name $Name | Out-Null
+        Start-GameServer -Name $Name | Out-Null
+    }
+    elseif ($running) {
+        Write-Warning "De wijziging wordt pas gebruikt na een herstart van '$Name'."
+    }
+}
+
+function Get-GameServerJoinInfo {
+    <#
+    .SYNOPSIS
+        Shows how players can join a server: address and port, Server Code, password, and
+        what is still missing to join over the Internet.
+    .EXAMPLE
+        Get-GameServerJoinInfo vrienden
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory, Position = 0, ValueFromPipelineByPropertyName)][string]$Name)
+
+    process {
+        $rec = Get-GsmServerRecord -Name $Name
+        if (-not $rec) { throw "Onbekende server '$Name'." }
+        $gameProfile = Get-GameProfile -Id $rec.Game
+        $gsmHost = Get-GsmHost -Name $rec.Host
+        $status = (Get-GameServer -Name $Name).Status
+        $running = $status -in 'Running', 'Recovered'
+
+        # Address: for the local host its LAN address(es), otherwise the address from hosts.csv.
+        $addresses = @($gsmHost.Address)
+        if ($gsmHost.Transport -eq 'Local') {
+            try { $addresses = @(Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.Addresses) } catch { Write-Debug $_ }
+        }
+        $port = @($rec.Ports)[0]
+
+        $code = $null
+        $hasCode = [bool]($gameProfile.PSObject.Properties['ServerCodePattern'] -and $gameProfile.ServerCodePattern)
+        if ($hasCode -and $running) {
+            try { $code = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.LogMatch -ArgumentList $rec.Container, $gameProfile.ServerCodePattern }
+            catch { Write-Debug $_ }
+        }
+
+        $tokenProblem = $false
+        $hasTokenCheck = [bool]($gameProfile.PSObject.Properties['LoginTokenErrorPattern'] -and $gameProfile.LoginTokenErrorPattern)
+        if ($hasTokenCheck -and $rec.LoginTokenSet -and $running -and -not $code) {
+            try { $tokenProblem = [bool](Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.LogMatch -ArgumentList $rec.Container, $gameProfile.LoginTokenErrorPattern) }
+            catch { Write-Debug $_ }
+        }
+
+        $usesToken = [bool]($gameProfile.PSObject.Properties['LoginTokenFile'] -and $gameProfile.LoginTokenFile)
+        $notes = [System.Collections.Generic.List[string]]::new()
+        if (-not $running) { $notes.Add('De server draait niet.') }
+        if ($usesToken -and -not $rec.LoginTokenSet) {
+            $notes.Add('Geen Steam login token (GSLT): alleen spelers in hetzelfde netwerk kunnen verbinden. Zie docs/unturned-gslt.md.')
+        }
+        if ($tokenProblem) {
+            $notes.Add('De Steam login token is ongeldig of ingetrokken: de server blijft wachten op Steam en niemand kan verbinden. Stel een nieuwe token in of verwijder hem.')
+        }
+        elseif ($hasCode -and $running -and -not $code) { $notes.Add('Server Code nog niet beschikbaar: de server is nog aan het opstarten.') }
+        if ($hasCode -and -not $rec.LoginTokenSet) { $notes.Add('Zonder login token verandert de Server Code bij elke start.') }
+        $internet = if ($hasCode) { 'met de Server Code (Connect Directly), zonder port forwarding' }
+                    else { "met port forwarding van $($port.Protocol.ToUpper()) $($port.HostPort) naar deze host, of via Tailscale/ZeroTier" }
+        $notes.Add("Over het internet: $internet.")
+
+        [pscustomobject]@{
+            PSTypeName       = 'Gsm.JoinInfo'
+            Name             = $Name
+            Game             = $rec.Game
+            Status           = $status
+            Addresses        = @($addresses | ForEach-Object { "${_}:$($port.HostPort)" })
+            Protocol         = $port.Protocol
+            ServerCode       = $code
+            PasswordRequired = [bool]$rec.Password
+            LoginTokenSet    = [bool]$rec.LoginTokenSet
+            LoginTokenValid  = if ($tokenProblem) { $false } elseif ($rec.LoginTokenSet -and $code) { $true } else { $null }
+            Notes            = @($notes)
         }
     }
 }

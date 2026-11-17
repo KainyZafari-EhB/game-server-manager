@@ -15,7 +15,7 @@
         'Get-GameProfile'
         # Servers
         'New-GameServer', 'Get-GameServer', 'Start-GameServer', 'Stop-GameServer', 'Remove-GameServer',
-        'Test-GameServerHealth', 'Send-GameServerCommand', 'Save-GameServer'
+        'Test-GameServerHealth', 'Set-GameServerLoginToken', 'Get-GameServerJoinInfo', 'Send-GameServerCommand', 'Save-GameServer'
         # Backups
         'Backup-GameServer', 'Get-GameServerBackup', 'Restore-GameServer'
         # Monitoring

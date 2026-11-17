@@ -150,6 +150,12 @@ function Test-GsmPasswordValue {
     $Value -match '^[A-Za-z0-9!@#%^*()_+=.,:;?~\[\]{}-]{1,64}$'
 }
 
+function Test-GsmLoginTokenValue {
+    # A Steam login token is a run of letters and digits (32 hex characters today).
+    param([string]$Value)
+    $Value -match '^[A-Za-z0-9]{16,64}$'
+}
+
 function Expand-GsmProfileValue {
     # Replaces {ServerName} in profile values (environment, config paths).
     param([string]$Value, [Parameter(Mandatory)][string]$ServerName)

@@ -16,6 +16,7 @@ $script:ServerRecordDefaults = [ordered]@{
     LastBackup        = $null
     LastMonitorStatus = $null
     ReadyForStart     = $null
+    LoginTokenSet     = $false
 }
 
 function Get-GsmServerRecord {
