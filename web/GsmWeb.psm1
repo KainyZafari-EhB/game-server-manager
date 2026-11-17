@@ -146,7 +146,7 @@ th{color:var(--muted);font-weight:600;font-size:.85rem}
 .badge{display:inline-block;padding:.1rem .5rem;border-radius:999px;font-size:.8rem;font-weight:600;border:1px solid currentColor}
 .ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}.info{color:var(--info)}.muted{color:var(--muted)}
 tr.bad td{color:var(--bad)}tr.warn td{color:var(--warn)}
-.flash{padding:.6rem .8rem;border-radius:8px;margin:.5rem 0;border:1px solid}.flash.error{color:var(--bad);border-color:var(--bad)}.flash.info{color:var(--ok);border-color:var(--ok)}
+.flash{padding:.6rem .8rem;border-radius:8px;margin:.5rem 0;border:1px solid}.flash.error{color:var(--bad);border-color:var(--bad)}.flash.warn{color:var(--warn);border-color:var(--warn)}code{font-family:ui-monospace,monospace;background:var(--bg);padding:.1rem .35rem;border-radius:4px}.flash.info{color:var(--ok);border-color:var(--ok)}
 form.inline{display:inline}button{font:inherit;padding:.35rem .7rem;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--text);cursor:pointer}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button.danger{color:var(--bad);border-color:var(--bad)}button.link{border:0;background:none;color:var(--accent);padding:0 .3rem}
 label{display:block;margin:.5rem 0 .2rem;font-weight:600}input,select{font:inherit;padding:.4rem;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);width:100%;max-width:360px}
@@ -160,11 +160,16 @@ pre.console{background:#0b0e11;color:#d1e7d1;padding:.7rem;border-radius:8px;whi
 </style></head><body>$nav<main><h1>$(E $Title)</h1>$flash$Body</main>
 <script>
 // Disable the button while an action runs (no double clicks) and show what is happening.
+// Only the clicked button gets the busy text. The buttons are disabled a moment later: a button that
+// is already disabled when the form is sent would leave out its own value (e.g. clear=1).
 document.addEventListener('submit', e => {
   if (e.defaultPrevented) return;
   const form = e.target;
+  if (form.classList.contains('busy')) { e.preventDefault(); return; }
   form.classList.add('busy');
-  form.querySelectorAll('button').forEach(b => { if (b.dataset.busy) b.textContent = b.dataset.busy; b.disabled = true; });
+  const clicked = e.submitter;
+  if (clicked && clicked.dataset.busy) clicked.textContent = clicked.dataset.busy;
+  setTimeout(() => form.querySelectorAll('button').forEach(b => { b.disabled = true; }), 0);
 });
 // Refresh the parts marked data-live every 15 seconds, so crashes and restarts show up without reloading.
 setInterval(async () => {

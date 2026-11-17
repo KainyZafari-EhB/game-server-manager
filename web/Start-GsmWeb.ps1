@@ -112,8 +112,9 @@ Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
         $games = (Get-GameProfile | ForEach-Object {
             # data-password / data-port: the form shows the password field and default port per game.
             $pw = if ($_.PasswordFile -or $_.PasswordEnv) { '1' } else { '0' }
+            $tok = if ($_.LoginTokenFile) { '1' } else { '0' }
             $port = @($_.Ports)[0]
-            "<option value=`"$(E $_.Id)`" data-password=`"$pw`" data-port=`"$(E $port.DefaultHostPort)/$(E $port.Protocol)`">$(E $_.DisplayName)</option>"
+            "<option value=`"$(E $_.Id)`" data-password=`"$pw`" data-token=`"$tok`" data-port=`"$(E $port.DefaultHostPort)/$(E $port.Protocol)`">$(E $_.DisplayName)</option>"
         }) -join ''
         $hosts = (Get-GsmHost | ForEach-Object { "<option value=`"$(E $_.Name)`">$(E $_.Name) ($(E $_.Address))</option>" }) -join ''
         $body = @"
@@ -128,6 +129,8 @@ Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
 <div class="hint" id="portHint"></div></div>
 <div id="passwordField"><label for="password">Wachtwoord (optioneel)</label><input id="password" name="password" type="password" autocomplete="new-password">
 <div class="hint">Spelers hebben dit nodig om te verbinden.</div></div>
+<div id="tokenField"><label for="loginToken">Steam login token (GSLT)</label><input id="loginToken" name="loginToken" type="password" autocomplete="off" spellcheck="false">
+<div class="hint">Nodig om over het internet te spelen. <a href="https://steamcommunity.com/dev/managegameservers" target="_blank" rel="noopener">Maak er een</a> met App ID <b>304930</b> &middot; <a href="/help/gslt">Uitleg</a></div></div>
 <div><label for="autosave">Autosave (minuten, 0 = uit)</label><input id="autosave" name="autosave" type="number" min="0" value="15"></div>
 <div><label for="backupInterval">Back-up elke (minuten, 0 = uit)</label><input id="backupInterval" name="backupInterval" type="number" min="0" value="360"></div>
 <div><label for="retention">Back-ups bewaren</label><input id="retention" name="retention" type="number" min="1" max="100" value="7"></div>
@@ -144,6 +147,9 @@ function updateGame() {
   const pw = o.dataset.password === '1';
   document.getElementById('passwordField').style.display = pw ? '' : 'none';
   if (!pw) document.getElementById('password').value = '';
+  const tok = o.dataset.token === '1';
+  document.getElementById('tokenField').style.display = tok ? '' : 'none';
+  if (!tok) document.getElementById('loginToken').value = '';
   document.getElementById('portHint').textContent = 'Standaard ' + o.dataset.port + ', of de eerstvolgende vrije poort';
 }
 game.addEventListener('change', updateGame); updateGame();
@@ -163,6 +169,7 @@ game.addEventListener('change', updateGame); updateGame();
         if ("$($d['memory'])") { $params.MemoryGB = [int]$d['memory'] }
         if ("$($d['port'])") { $params.Port = @{ game = [int]$d['port'] } }
         if ("$($d['password'])") { $params.Password = ConvertTo-SecureString -String "$($d['password'])" -AsPlainText -Force }
+        if ("$($d['loginToken'])".Trim()) { $params.LoginToken = ConvertTo-SecureString -String "$($d['loginToken'])".Trim() -AsPlainText -Force }
         $created = Invoke-GsmWebAction -Success "Server '$($params.Name)' is aangemaakt en gestart." -ScriptBlock { New-GameServer @params }
         if ($created) { Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($params.Name))" } else { Move-PodeResponseUrl -Url '/servers/new' }
     }
@@ -175,6 +182,37 @@ game.addEventListener('change', updateGame); updateGame();
         $gameNames = Get-GsmGameNameMap
         $game = if ($gameNames.ContainsKey($s.Game)) { $gameNames[$s.Game] } else { $s.Game }
         $health = try { $h = Test-GameServerHealth -Name $name; "Draait: $(if ($h.Running) {'ja'} else {'nee'}) &middot; Klaar: $(if ($h.Ready) {'ja'} else {'nee'})" } catch { "<span class=`"bad`">$(E $_.Exception.Message)</span>" }
+        $join = try { Get-GameServerJoinInfo -Name $name } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message; $null }
+        $joinHtml = ''
+        if ($join) {
+            $rows = @("<tr><th>Adres (zelfde netwerk)</th><td>$((@($join.Addresses) | ForEach-Object { "<code>$(E $_)</code>" }) -join ' ') <span class=`"hint`">$(E $join.Protocol.ToUpper())</span></td></tr>")
+            if ($join.ServerCode) {
+                $rows += "<tr><th>Server Code</th><td><code id=`"serverCode`">$(E $join.ServerCode)</code> <button type=`"button`" onclick=`"navigator.clipboard.writeText(document.getElementById('serverCode').textContent); this.textContent='Gekopieerd'`">Kopi&euml;ren</button><div class=`"hint`">In Unturned: Play &rarr; Connect &rarr; vul de code in bij &quot;Host or Server Code&quot;.</div></td></tr>"
+            }
+            $rows += "<tr><th>Wachtwoord</th><td>$(if ($join.PasswordRequired) { 'ja' } else { 'nee' })</td></tr>"
+            $gp = Get-GameProfile -Id $s.Game
+            if ($gp.LoginTokenFile) {
+                $state = if ($join.LoginTokenValid -eq $false) { '<span class="badge bad">Ongeldig</span>' } elseif ($join.LoginTokenSet) { '<span class="badge ok">Ingesteld</span>' } else { '<span class="badge warn">Niet ingesteld</span>' }
+                $rows += "<tr><th>Steam login token</th><td>$state</td></tr>"
+            }
+            $notes = ($join.Notes | ForEach-Object {
+                $cls = if ($_ -match 'ongeldig') { 'flash error' } elseif ($_ -match '^Geen Steam login') { 'flash warn' } else { 'hint' }
+                "<div class=`"$cls`">$(E $_)</div>"
+            }) -join ''
+            $tokenForm = ''
+            if ($gp.LoginTokenFile) {
+                $clear = if ($join.LoginTokenSet) { " <button name=`"clear`" value=`"1`" formnovalidate class=`"danger`" data-busy=`"Verwijderen...`">Token verwijderen</button>" } else { '' }
+                $tokenForm = @"
+<h3>Steam login token (GSLT) instellen</h3>
+<form method="post" action="/servers/$n/logintoken">$(Get-GsmCsrfFieldHtml)
+<input name="loginToken" type="password" autocomplete="off" spellcheck="false" placeholder="Plak hier de token" required>
+<button class="primary" data-busy="Instellen en herstarten...">Instellen en herstarten</button>$clear
+<div class="hint">Maak een token op <a href="https://steamcommunity.com/dev/managegameservers" target="_blank" rel="noopener">steamcommunity.com/dev/managegameservers</a> met App ID <b>304930</b>. <a href="/help/gslt">Stap-voor-stap uitleg</a></div>
+</form>
+"@
+            }
+            $joinHtml = "<section id=`"join`"><h2>Verbinden</h2><div id=`"joininfo`" data-live><table>$($rows -join '')</table>$notes</div>$tokenForm</section>"
+        }
         $backups = try { @(Get-GameServerBackup -Name $name) } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message; @() }
         $brows = foreach ($b in $backups) {
             $restore = "<form method=`"post`" action=`"/servers/$n/restore`" class=`"inline`" onsubmit=`"return confirm('De huidige wereld wordt vervangen door deze back-up. Doorgaan?')`">$(Get-GsmCsrfFieldHtml)<input type=`"hidden`" name=`"backup`" value=`"$(E $b.Name)`"><button data-busy=`"Herstellen...`">Herstellen</button></form>"
@@ -192,6 +230,7 @@ game.addEventListener('change', updateGame); updateGame();
 <tr><th>Poorten</th><td>$(E $s.Ports)</td></tr><tr><th>Healthcheck</th><td>$health</td></tr>
 </table>
 <p>$(Get-GsmServerActionHtml -Name $name -Status $s.Status -Detail)</p></section>
+$joinHtml
 <section><h2>Console</h2>
 <form method="post" action="/servers/$n/console">$(Get-GsmCsrfFieldHtml)<label for="command">Commando</label>
 <input id="command" name="command" placeholder="say Hallo iedereen" required> <button data-busy="Versturen...">Versturen</button></form></section>
@@ -256,6 +295,50 @@ game.addEventListener('change', updateGame); updateGame();
             Remove-GameServer -Name $name -KeepData:$keep -RemoveBackups:$removeBackups -Confirm:$false
         } | Out-Null
         Move-PodeResponseUrl -Url '/'
+    }
+
+    Add-PodeRoute -Method Post -Path '/servers/:name/logintoken' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $name = $WebEvent.Parameters['name']
+        if ("$($WebEvent.Data['clear'])" -eq '1') {
+            Invoke-GsmWebAction -Success "Steam login token van '$name' verwijderd; de server is herstart." -ScriptBlock {
+                Set-GameServerLoginToken -Name $name -Clear -Restart -Confirm:$false -WarningAction SilentlyContinue
+            } | Out-Null
+        }
+        else {
+            $token = ConvertTo-SecureString -String "$($WebEvent.Data['loginToken'])".Trim() -AsPlainText -Force
+            Invoke-GsmWebAction -Success "Steam login token van '$name' ingesteld; de server is herstart. Kijk hieronder of de Server Code verschijnt." -ScriptBlock {
+                Set-GameServerLoginToken -Name $name -LoginToken $token -Restart -Confirm:$false -WarningAction SilentlyContinue
+            } | Out-Null
+        }
+        Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))"
+    }
+
+    Add-PodeRoute -Method Get -Path '/help/gslt' -Authentication Login -ScriptBlock {
+        $body = @"
+<section>
+<p>Een <b>Steam Game Server Login Token (GSLT)</b> laat je Unturned-server inloggen bij Steam. Zonder token kunnen alleen spelers in
+hetzelfde netwerk verbinden; met token kunnen vrienden overal verbinden met de <b>Server Code</b>, zonder port forwarding.
+Elke server heeft een eigen token nodig, en de token hoort bij <b>jouw</b> Steam-account.</p>
+<ol>
+<li>Ga naar <a href="https://steamcommunity.com/dev/managegameservers" target="_blank" rel="noopener">steamcommunity.com/dev/managegameservers</a> en meld je aan met je Steam-account.</li>
+<li>Vul bij <b>App ID</b> <code>304930</code> in. Dat is Unturned zelf, <b>niet</b> 1110390 (de dedicated-server-app).</li>
+<li>Vul bij <b>Memo</b> iets herkenbaars in, bijvoorbeeld de naam van je server.</li>
+<li>Klik op <b>Create</b>. In de tabel verschijnt een <b>Login Token</b> van 32 tekens: kopieer die.</li>
+<li>Plak de token in deze webinterface: bij <b>Nieuwe server</b>, of later op de pagina van de server onder <b>Verbinden</b>.
+De server herstart en toont daarna een vaste Server Code.</li>
+</ol>
+<h3>Goed om te weten</h3>
+<ul>
+<li>Steam maakt alleen tokens voor accounts die niet beperkt (limited) zijn en in orde zijn; zie de voorwaarden op dezelfde pagina.</li>
+<li>Houd de token geheim: iemand met jouw token kan een server op jouw naam draaien. Uitgelekt? Klik op die pagina op <b>Regenerate</b> en stel de nieuwe in.</li>
+<li>Een verkeerde token blokkeert de server volledig (hij blijft op Steam wachten). De pagina van de server toont dan <span class="bad">Ongeldig</span>; stel een juiste in of verwijder hem.</li>
+<li>Vrienden verbinden in Unturned via <b>Play &rarr; Connect</b> en vullen de Server Code in. In hetzelfde netwerk kan het ook met het IP-adres en de poort.</li>
+</ul>
+<p><a href="https://docs.smartlydressedgames.com/en/stable/servers/game-server-login-tokens.html" target="_blank" rel="noopener">Officiele uitleg van Unturned</a></p>
+</section>
+"@
+        Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title 'Steam login token (GSLT)' -Body $body)
     }
 
     # --- Hosts -------------------------------------------------------------------------
