@@ -5,6 +5,8 @@ function Backup-GameServer {
     .DESCRIPTION
         If the server runs and the game supports it, saving is paused during the backup
         (Minecraft: save-off, save-all flush ... save-on) so the files are consistent.
+        Games that cannot pause saving (Unturned) save first and the backup waits until the
+        game confirms the save, so it holds the current world.
         Afterwards, the oldest backups beyond the server's retention are deleted.
     .PARAMETER Label
         Short tag in the file name, e.g. manual, scheduled, pre-restore.
@@ -43,6 +45,19 @@ function Backup-GameServer {
                 }
                 catch {
                     Write-GsmLog -Level DEBUG -Message "Saves niet gepauzeerd (server draait waarschijnlijk niet): $($_.Exception.Message)" @log -Result 'Skipped'
+                }
+            }
+            elseif ($gameProfile.PSObject.Properties['SaveConfirmPattern'] -and $gameProfile.SaveConfirmPattern -and
+                    (Get-GsmProfileCommand -GameProfile $gameProfile -Key 'Save')) {
+                # Games that cannot pause saving (Unturned): save first and wait for the game to
+                # confirm, so the backup holds the current world instead of the last autosave.
+                try {
+                    if (-not (Invoke-GsmConfirmedSave -Record $rec -GameProfile $gameProfile)) {
+                        Write-GsmLog -Level WARNING -Message "Geen bevestiging van de save voor '$n'; back-up bevat mogelijk de vorige save" @log -Result 'Unconfirmed'
+                    }
+                }
+                catch {
+                    Write-GsmLog -Level DEBUG -Message "Niet eerst opgeslagen (server draait waarschijnlijk niet): $($_.Exception.Message)" @log -Result 'Skipped'
                 }
             }
 

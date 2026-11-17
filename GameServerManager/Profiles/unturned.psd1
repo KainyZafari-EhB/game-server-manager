@@ -68,6 +68,8 @@
     # A command is appended to /tmp/console.in (docker exec, works from any host, no TTY needed).
     # The server answers in its log, which is read for WaitMilliseconds after sending.
     Console      = @{ Method = 'Exec'; Command = @('sh', '-c', 'set -f; echo $0 >> /tmp/console.in'); WaitMilliseconds = 1500 }
+    # Printed when a save is done (verified); a backup waits for it before copying the files.
+    SaveConfirmPattern = '(Successfully saved the game)'
     Commands     = @{
         Save = 'save'
         Say  = 'say {0}'

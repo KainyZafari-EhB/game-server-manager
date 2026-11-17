@@ -8,13 +8,19 @@ BeforeAll {
     # Fake host with an in-memory backup volume.
     function Set-FakeBackupHost {
         param([string[]]$Existing = @(), [switch]$FailBackup, [switch]$NotRunning)
-        $script:Fake = @{ Files = [System.Collections.Generic.List[string]]::new([string[]]$Existing); Calls = [System.Collections.Generic.List[string]]::new(); Fail = [bool]$FailBackup; NotRunning = [bool]$NotRunning }
+        $script:Fake = @{ Files = [System.Collections.Generic.List[string]]::new([string[]]$Existing); Calls = [System.Collections.Generic.List[string]]::new(); Fail = [bool]$FailBackup; NotRunning = [bool]$NotRunning
+            SaveAnswer = $null; ConfirmLater = $false }
         Mock Invoke-GsmOnSingleHost -ModuleName GameServerManager -MockWith {
             $kind = Get-HostScriptKind $ScriptBlock
             switch ($kind) {
                 'ExecCommand' {
                     if ($script:Fake.NotRunning) { throw 'container is not running' }
                     $script:Fake.Calls.Add("exec:$($ArgumentList[2])")
+                    $script:Fake.SaveAnswer
+                }
+                'LogMatch' {
+                    $script:Fake.Calls.Add('logmatch')
+                    if ($script:Fake.ConfirmLater) { 'Successfully saved the game' }
                 }
                 'BackupCreate' {
                     $script:Fake.Calls.Add("create:$($ArgumentList[3])")
@@ -169,5 +175,53 @@ Describe 'Restore-GameServer' {
     It 'refuses an invalid backup name' {
         Set-FakeBackupHost
         { Restore-GameServer -Name 'mc' -Backup '../x' -Confirm:$false } | Should -Throw '*Ongeldige back-upnaam*'
+    }
+}
+
+
+Describe 'Backup of a game that cannot pause saving (Unturned)' {
+    BeforeEach {
+        InModuleScope GameServerManager {
+            Save-GsmServerRecord -Record ([ordered]@{ Name = 'ut'; Game = 'unturned'; Host = 'local'; Container = 'gsm-ut'; Volume = 'gsm-ut-data'; Ports = @()
+                DesiredState = 'Running'; Backup = @{ IntervalMinutes = 60; Retention = 3 } })
+        }
+        Set-FakeBackupHost
+        Mock Start-Sleep -ModuleName GameServerManager -MockWith { }
+    }
+
+    It 'saves first and copies only after the game confirms the save' {
+        $script:Fake.SaveAnswer = 'Successfully saved the game.'
+        Backup-GameServer -Name 'ut' | Out-Null
+        $calls = @($script:Fake.Calls)
+        $calls[0] | Should -Be 'exec:save'
+        $calls | Where-Object { $_ -like 'create:*' } | Should -Not -BeNullOrEmpty
+        $calls | Should -Not -Contain 'logmatch'
+    }
+
+    It 'waits for a confirmation that comes a moment later' {
+        $script:Fake.ConfirmLater = $true
+        Backup-GameServer -Name 'ut' | Out-Null
+        $calls = @($script:Fake.Calls)
+        [array]::IndexOf($calls, 'logmatch') | Should -BeLessThan ([array]::IndexOf($calls, ($calls | Where-Object { $_ -like 'create:*' })))
+    }
+
+    It 'still makes the backup, with a warning, when no confirmation comes' {
+        Mock Invoke-GsmConfirmedSave -ModuleName GameServerManager -MockWith { $false }
+        Backup-GameServer -Name 'ut' -WarningAction SilentlyContinue | Out-Null
+        $script:Fake.Calls | Where-Object { $_ -like 'create:*' } | Should -Not -BeNullOrEmpty
+        (Get-GsmLog -Server 'ut' -Level WARNING | Select-Object -First 1).result | Should -Be 'Unconfirmed'
+    }
+
+    It 'backs up a stopped server without trying to save' {
+        Set-FakeBackupHost -NotRunning
+        Backup-GameServer -Name 'ut' | Out-Null
+        $script:Fake.Calls | Where-Object { $_ -like 'create:*' } | Should -Not -BeNullOrEmpty
+    }
+
+    It 'gives up waiting after the timeout' {
+        InModuleScope GameServerManager {
+            $rec = Get-GsmServerRecord -Name 'ut'
+            Invoke-GsmConfirmedSave -Record $rec -GameProfile (Get-GameProfile -Id 'unturned') -TimeoutSeconds 0 | Should -BeFalse
+        }
     }
 }

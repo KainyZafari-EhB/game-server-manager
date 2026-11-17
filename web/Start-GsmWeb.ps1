@@ -197,7 +197,9 @@ game.addEventListener('change', updateGame); updateGame();
             }
             $notes = ($join.Notes | ForEach-Object {
                 $cls = if ($_ -match 'ongeldig') { 'flash error' } elseif ($_ -match '^Geen Steam login') { 'flash warn' } else { 'hint' }
-                "<div class=`"$cls`">$(E $_)</div>"
+                # The module points to the repo guide; in the browser, link to the help page instead.
+                $text = (E $_) -replace 'Zie docs/unturned-gslt\.md\.?', '<a href="/help/gslt">Zo maak je een token.</a>'
+                "<div class=`"$cls`">$text</div>"
             }) -join ''
             $tokenForm = ''
             if ($gp.LoginTokenFile) {

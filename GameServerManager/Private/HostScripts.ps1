@@ -264,10 +264,12 @@ $script:HostScript.RemoveConfigLine = {
 
 # Last match of a regex in the log of the current run (since the container started); returns
 # the first group, e.g. the Server Code. $null when not found (yet).
+# With Since (UTC time), only log lines written after that moment count.
 $script:HostScript.LogMatch = {
-    param([string]$Container, [string]$Pattern)
+    param([string]$Container, [string]$Pattern, [string]$Since)
     $started = & docker inspect -f '{{.State.StartedAt}}' $Container 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Container $Container niet gevonden" }
+    if ($Since) { $started = $Since }
     $esc = [char]27
     $found = $null
     foreach ($line in (& docker logs --since ("$started".Trim()) $Container 2>&1)) {
