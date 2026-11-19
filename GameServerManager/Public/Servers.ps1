@@ -9,6 +9,9 @@ function New-GameServer {
     .PARAMETER Port
         Optional host ports per profile port name, e.g. @{ game = 25570 }.
         Ports you leave out get the profile default or the next free port.
+    .PARAMETER GameVersion
+        Minecraft: the game version, e.g. 1.21.4. Default: the newest release. The server keeps
+        this version (also after a crash and restart) until Update-GameServer.
     .EXAMPLE
         New-GameServer -Name survival -Game minecraft-java -HostName local -MemoryGB 4
     #>
@@ -22,6 +25,7 @@ function New-GameServer {
         # Steam Game Server Login Token (Unturned): needed to join over the Internet. See docs/unturned-gslt.md
         [securestring]$LoginToken,
         [ValidateRange(1, 256)][int]$MemoryGB,
+        [string]$GameVersion,
         [ValidateRange(0, 1440)][int]$AutosaveMinutes = 15,
         [ValidateRange(0, 10080)][int]$BackupIntervalMinutes = 360,
         [ValidateRange(1, 100)][int]$BackupRetention = 7,
@@ -62,6 +66,8 @@ function New-GameServer {
     }
     $gsmHost = Get-GsmHost -Name $HostName
     $settings = Get-GsmSetting
+    # Before anything is created: fix the version, so a restart never upgrades the world.
+    $version = Resolve-GsmGameVersion -GameProfile $gameProfile -Requested $GameVersion
 
     # 1. Resources
     if (-not $MemoryGB) { $MemoryGB = $gameProfile.MinResources.MemoryGB }
@@ -92,34 +98,11 @@ function New-GameServer {
         throw "Server '$Name' niet aangemaakt op host '$HostName'. $($_.Exception.Message)"
     }
 
-    # 3. Container spec
-    $environment = @{}
-    if ($gameProfile.PSObject.Properties['Environment'] -and $gameProfile.Environment) {
-        foreach ($k in $gameProfile.Environment.Keys) {
-            $environment[$k] = Expand-GsmProfileValue -Value ([string]$gameProfile.Environment[$k]) -ServerName $Name
-        }
-    }
-    if ($gameProfile.PSObject.Properties['MemoryEnv'] -and $gameProfile.MemoryEnv) {
-        $environment[$gameProfile.MemoryEnv.Name] = $gameProfile.MemoryEnv.Format -f $MemoryGB
-    }
-    if ($plainPassword -and $hasPasswordEnv) {
-        $environment[$gameProfile.PasswordEnv] = $plainPassword
-    }
-
+    # 3. Container spec (same builder as Repair-GameServer and Update-GameServer)
     $containerName = Get-GsmContainerName $Name
     $volumeName = Get-GsmVolumeName $Name
-    $spec = @{
-        ContainerName = $containerName
-        Image         = $gameProfile.Image
-        Volume        = $volumeName
-        DataPath      = $gameProfile.DataPath
-        Interactive   = [bool]($gameProfile.PSObject.Properties['Interactive'] -and $gameProfile.Interactive)
-        Ports         = @($ports | ForEach-Object { "$($_.HostPort):$($_.ContainerPort)/$($_.Protocol)" })
-        Environment   = $environment
-        Labels        = @{ 'gsm.managed' = 'true'; 'gsm.server' = $Name; 'gsm.game' = $Game }
-        Entrypoint    = if ($gameProfile.PSObject.Properties['Entrypoint']) { $gameProfile.Entrypoint } else { $null }
-        Command       = if ($gameProfile.PSObject.Properties['Command']) { [string[]]@($gameProfile.Command) } else { $null }
-    }
+    $spec = New-GsmContainerSpec -GameProfile $gameProfile -PlainPassword $plainPassword -Record ([pscustomobject]@{
+        Name = $Name; Game = $Game; Ports = @($ports); MemoryGB = $MemoryGB; GameVersion = $version })
 
     $portText = ($ports | ForEach-Object { "$($_.Name) $($_.Protocol.ToUpper()) $($_.HostPort)" }) -join ', '
     if (-not $PSCmdlet.ShouldProcess("$Name op $HostName ($portText)", 'Gameserver aanmaken')) { return }
@@ -147,7 +130,9 @@ function New-GameServer {
             Volume          = $volumeName
             Ports           = @($ports)
             MemoryGB        = $MemoryGB
-            Password        = $plainPassword
+            GameVersion     = $version
+            # Only whether a password is set; the password itself stays in the game's config.
+            PasswordSet     = [bool]$plainPassword
             AutosaveMinutes = $AutosaveMinutes
             Backup          = [ordered]@{ IntervalMinutes = $BackupIntervalMinutes; Retention = $BackupRetention }
             DesiredState    = 'Stopped'
@@ -231,6 +216,7 @@ function Get-GameServer {
             Status       = Get-GsmServerStatus -Record $rec -Container $container -HostReachable $reachable
             Ports        = (@($rec.Ports) | ForEach-Object { "$($_.Protocol)/$($_.HostPort)" }) -join ', '
             DesiredState = $rec.DesiredState
+            GameVersion  = $rec.GameVersion
             StartedAt    = if ($container) { $container.StartedAt } else { $null }
             ExitCode     = if ($container -and -not $container.Running) { $container.ExitCode } else { $null }
             Error        = if ($errorByHost.ContainsKey($rec.Host)) { $errorByHost[$rec.Host] } elseif ($rec.Host -notin @($knownHosts | ForEach-Object Name)) { "Host '$($rec.Host)' staat niet meer in hosts.csv" } else { $null }
@@ -269,12 +255,16 @@ function Remove-GameServer {
     .SYNOPSIS
         Removes a game server's container and, unless -KeepData is given, its world data.
         Backups are kept unless -RemoveBackups is given.
+    .PARAMETER Force
+        Also remove the server when its host is unreachable or no longer in hosts.csv: only the
+        server is forgotten here, and whatever is left on that host stays there.
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param(
         [Parameter(Mandatory, ValueFromPipeline, ValueFromPipelineByPropertyName)][string[]]$Name,
         [switch]$KeepData,
-        [switch]$RemoveBackups
+        [switch]$RemoveBackups,
+        [switch]$Force
     )
     process {
         foreach ($n in $Name) {
@@ -283,8 +273,8 @@ function Remove-GameServer {
             $what = if ($KeepData) { 'Container verwijderen (data behouden)' } else { 'Container EN wereld-data verwijderen' }
             if (-not $PSCmdlet.ShouldProcess("$n op $($rec.Host)", $what)) { continue }
 
-            $gsmHost = Get-GsmHost -Name $rec.Host
             try {
+                $gsmHost = Get-GsmHost -Name $rec.Host
                 Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.RemoveContainer -ArgumentList $rec.Container, $rec.Volume, (-not $KeepData) | Out-Null
                 if ($RemoveBackups) {
                     $cfg = (Get-GsmSetting).Backup
@@ -292,8 +282,11 @@ function Remove-GameServer {
                 }
             }
             catch {
-                Write-GsmLog -Level ERROR -Message "Verwijderen van '$n' mislukt: $($_.Exception.Message)" -HostName $rec.Host -Server $n -Action 'RemoveServer' -Result 'Failed'
-                throw
+                if (-not $Force) {
+                    Write-GsmLog -Level ERROR -Message "Verwijderen van '$n' mislukt: $($_.Exception.Message) (met -Force wordt de server toch vergeten)" -HostName $rec.Host -Server $n -Action 'RemoveServer' -Result 'Failed'
+                    throw "Verwijderen van '$n' mislukt: $($_.Exception.Message). Is de host weg? Gebruik -Force om de server toch te verwijderen."
+                }
+                Write-GsmLog -Level WARNING -Message "Host van '$n' niet bereikbaar ($($_.Exception.Message)); server toch verwijderd met -Force. Container en data op '$($rec.Host)' blijven staan." -HostName $rec.Host -Server $n -Action 'RemoveServer' -Result 'Forced'
             }
             Remove-GsmServerRecord -Name $n
             Write-GsmLog -Message "Server '$n' verwijderd (data behouden: $([bool]$KeepData), back-ups verwijderd: $([bool]$RemoveBackups))" -HostName $rec.Host -Server $n -Action 'RemoveServer' -Result 'Success'
@@ -375,8 +368,8 @@ function Set-GameServerLoginToken {
     else {
         Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.SetConfigLine -ArgumentList $rec.Volume, $path, $tf.Key, $plain, $helper | Out-Null
     }
-    $rec.LoginTokenSet = -not $Clear
-    Save-GsmServerRecord -Record $rec
+    $tokenSet = -not $Clear
+    $null = Update-GsmServerRecord -Name $Name -Change { param($x) $x.LoginTokenSet = $tokenSet }
     $done = if ($Clear) { 'verwijderd' } else { 'ingesteld' }
     Write-GsmLog -Message "Steam login token $done voor '$Name'" @log -Result 'Success'
 
@@ -431,19 +424,22 @@ function Get-GameServerJoinInfo {
         }
 
         $usesToken = [bool]($gameProfile.PSObject.Properties['LoginTokenFile'] -and $gameProfile.LoginTokenFile)
-        $notes = [System.Collections.Generic.List[string]]::new()
-        if (-not $running) { $notes.Add('De server draait niet.') }
+        # Each note has a Level (info, warning, error) and optionally a Help topic, so a user
+        # interface can show it without reading the text.
+        $notes = [System.Collections.Generic.List[object]]::new()
+        $note = { param($Level, $Message, $Help) $notes.Add([pscustomobject]@{ PSTypeName = 'Gsm.Note'; Level = $Level; Message = $Message; Help = $Help }) }
+        if (-not $running) { & $note 'info' 'De server draait niet.' }
         if ($usesToken -and -not $rec.LoginTokenSet) {
-            $notes.Add('Geen Steam login token (GSLT): alleen spelers in hetzelfde netwerk kunnen verbinden. Zie docs/unturned-gslt.md.')
+            & $note 'warning' 'Geen Steam login token (GSLT): alleen spelers in hetzelfde netwerk kunnen verbinden. Zie docs/unturned-gslt.md.' 'gslt'
         }
         if ($tokenProblem) {
-            $notes.Add('De Steam login token is ongeldig of ingetrokken: de server blijft wachten op Steam en niemand kan verbinden. Stel een nieuwe token in of verwijder hem.')
+            & $note 'error' 'De Steam login token is ongeldig of ingetrokken: de server blijft wachten op Steam en niemand kan verbinden. Stel een nieuwe token in of verwijder hem.' 'gslt'
         }
-        elseif ($hasCode -and $running -and -not $code) { $notes.Add('Server Code nog niet beschikbaar: de server is nog aan het opstarten.') }
-        if ($hasCode -and -not $rec.LoginTokenSet) { $notes.Add('Zonder login token verandert de Server Code bij elke start.') }
+        elseif ($hasCode -and $running -and -not $code) { & $note 'info' 'Server Code nog niet beschikbaar: de server is nog aan het opstarten.' }
+        if ($hasCode -and -not $rec.LoginTokenSet) { & $note 'info' 'Zonder login token verandert de Server Code bij elke start.' }
         $internet = if ($hasCode) { 'met de Server Code (Connect Directly), zonder port forwarding' }
                     else { "met port forwarding van $($port.Protocol.ToUpper()) $($port.HostPort) naar deze host, of via Tailscale/ZeroTier" }
-        $notes.Add("Over het internet: $internet.")
+        & $note 'info' "Over het internet: $internet."
 
         [pscustomobject]@{
             PSTypeName       = 'Gsm.JoinInfo'
@@ -453,7 +449,7 @@ function Get-GameServerJoinInfo {
             Addresses        = @($addresses | ForEach-Object { "${_}:$($port.HostPort)" })
             Protocol         = $port.Protocol
             ServerCode       = $code
-            PasswordRequired = [bool]$rec.Password
+            PasswordRequired = [bool]$rec.PasswordSet
             LoginTokenSet    = [bool]$rec.LoginTokenSet
             LoginTokenValid  = if ($tokenProblem) { $false } elseif ($rec.LoginTokenSet -and $code) { $true } else { $null }
             Notes            = @($notes)

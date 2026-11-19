@@ -111,3 +111,51 @@ Describe 'Get-GsmServerStatus' {
         } | Should -Be @('Missing', 'Unknown')
     }
 }
+
+Describe 'Update-GsmServerRecord' {
+    It 'changes a fresh copy of the record, so earlier copies cannot undo it' {
+        InModuleScope GameServerManager {
+            Save-GsmServerRecord -Record ([ordered]@{ Name = 'rec1'; Host = 'local'; DesiredState = 'Running'; Counter = 0 })
+            $old = Get-GsmServerRecord -Name 'rec1'
+            $null = Update-GsmServerRecord -Name 'rec1' -Change { param($x) $x.DesiredState = 'Stopped' }
+            $null = Update-GsmServerRecord -Name 'rec1' -Change { param($x) $x.Counter = 1 }
+            $now = Get-GsmServerRecord -Name 'rec1'
+            $now.DesiredState | Should -Be 'Stopped'
+            $now.Counter | Should -Be 1
+            $old.DesiredState | Should -Be 'Running'
+        }
+    }
+    It 'sees the variables of the caller' {
+        InModuleScope GameServerManager {
+            $wanted = 'from-caller'
+            $null = Update-GsmServerRecord -Name 'rec1' -Change { param($x) $x.DesiredState = $wanted }
+            (Get-GsmServerRecord -Name 'rec1').DesiredState | Should -Be 'from-caller'
+        }
+    }
+    It 'returns nothing for a server that does not exist' {
+        InModuleScope GameServerManager { Update-GsmServerRecord -Name 'nope' -Change { param($x) $x.A = 1 } } | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Game profile versions' {
+    It 'accepts the built-in Version settings and rejects an unknown method' {
+        InModuleScope GameServerManager {
+            $base = @{ Id = 'x'; DisplayName = 'X'; Image = 'i'; DataPath = '/d'; ReadyPattern = 'r'
+                Ports = @(@{ Name = 'game'; Protocol = 'tcp'; ContainerPort = 1; DefaultHostPort = 1 }); MinResources = @{ MemoryGB = 1; CpuCores = 1; DiskGB = 1 } }
+            (Test-GsmGameProfile -GameProfile ($base + @{ Version = @{ Method = 'Env'; Env = 'VERSION' } })).Count | Should -Be 0
+            (Test-GsmGameProfile -GameProfile ($base + @{ Version = @{ Method = 'FlagFile'; Path = '.gsm-update' } })).Count | Should -Be 0
+            (Test-GsmGameProfile -GameProfile ($base + @{ Version = @{ Method = 'Magic' } })) -join ' ' | Should -Match 'Method'
+            (Test-GsmGameProfile -GameProfile ($base + @{ Version = @{ Method = 'FlagFile'; Path = '../x' } })) -join ' ' | Should -Match 'ongeldig pad'
+        }
+    }
+    It 'builds the container with the fixed version and a memory limit' {
+        InModuleScope GameServerManager {
+            $spec = New-GsmContainerSpec -GameProfile (Get-GameProfile -Id 'minecraft-java') -Record ([pscustomobject]@{
+                Name = 'v1'; Game = 'minecraft-java'; Ports = @([pscustomobject]@{ HostPort = 25570; ContainerPort = 25565; Protocol = 'tcp' }); MemoryGB = 3; GameVersion = '1.20.1' })
+            $spec.Environment.VERSION | Should -Be '1.20.1'
+            $spec.Environment.MEMORY | Should -Be '3G'
+            $spec.MemoryLimitGB | Should -Be 4
+            $spec.Ports | Should -Be '25570:25565/tcp'
+        }
+    }
+}

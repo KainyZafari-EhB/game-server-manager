@@ -67,8 +67,8 @@ function Backup-GameServer {
             }
             catch {
                 $err = $_.Exception.Message
-                $rec.LastBackup = [ordered]@{ At = (Get-Date).ToString('o'); File = $file; SizeBytes = 0; Result = 'Failed'; Error = $err }
-                Save-GsmServerRecord -Record $rec
+                $last = [ordered]@{ At = (Get-Date).ToString('o'); File = $file; SizeBytes = 0; Result = 'Failed'; Error = $err }
+                $null = Update-GsmServerRecord -Name $n -Change { param($x) $x.LastBackup = $last }
                 Write-GsmLog -Level ERROR -Message "Back-up van '$n' mislukt: $err" @log -Result 'Failed'
                 throw "Back-up van '$n' mislukt: $err"
             }
@@ -80,8 +80,8 @@ function Backup-GameServer {
                 }
             }
 
-            $rec.LastBackup = [ordered]@{ At = (Get-Date).ToString('o'); File = $file; SizeBytes = $size; Result = 'Success'; Error = $null }
-            Save-GsmServerRecord -Record $rec
+            $last = [ordered]@{ At = (Get-Date).ToString('o'); File = $file; SizeBytes = $size; Result = 'Success'; Error = $null }
+            $null = Update-GsmServerRecord -Name $n -Change { param($x) $x.LastBackup = $last }
             Write-GsmLog -Message "Back-up '$file' gemaakt ($([math]::Round($size / 1MB, 1)) MB)" @log -Result 'Success'
 
             if (-not $NoPrune) {
@@ -152,6 +152,7 @@ function Restore-GameServer {
     $wasRunning = (Get-GameServer -Name $Name).Status -in 'Running', 'Recovered'
     if ($wasRunning) { Invoke-GsmServerAction -Name $Name -Action Stop -ErrorAction Stop }
 
+    $safety = $null
     if (-not $NoSafetyBackup) {
         try {
             $safety = Backup-GameServer -Name $Name -Label 'pre-restore' -NoPrune -Confirm:$false
@@ -169,8 +170,24 @@ function Restore-GameServer {
             -ArgumentList $rec.Volume, $cfg.Volume, $Name, $Backup, (Get-GsmBackupPath -GameProfile $gameProfile), $cfg.HelperImage | Out-Null
     }
     catch {
-        Write-GsmLog -Level ERROR -Message "Restore van '$Name' naar '$Backup' mislukt: $($_.Exception.Message)" @log -Result 'Failed'
-        throw
+        $err = $_.Exception.Message
+        Write-GsmLog -Level ERROR -Message "Restore van '$Name' naar '$Backup' mislukt: $err" @log -Result 'Failed'
+        # The data may be half replaced now: put the safety backup back.
+        $back = 'De data kan onvolledig zijn; er was geen veiligheidsback-up om terug te zetten.'
+        if ($safety) {
+            try {
+                Invoke-GsmOnSingleHost -GsmHost (Get-GsmHost -Name $rec.Host) -ScriptBlock $script:HostScript.BackupRestore `
+                    -ArgumentList $rec.Volume, $cfg.Volume, $Name, $safety.Name, (Get-GsmBackupPath -GameProfile $gameProfile), $cfg.HelperImage | Out-Null
+                Write-GsmLog -Level WARNING -Message "Veiligheidsback-up '$($safety.Name)' teruggezet na de mislukte restore" @log -Result 'RolledBack'
+                $back = "De wereld van voor de restore is teruggezet ($($safety.Name))."
+                if ($wasRunning) { Invoke-GsmServerAction -Name $Name -Action Start -ErrorAction Continue }
+            }
+            catch {
+                Write-GsmLog -Level ERROR -Message "Ook de veiligheidsback-up terugzetten mislukte: $($_.Exception.Message)" @log -Result 'Failed'
+                $back = "Ook de veiligheidsback-up '$($safety.Name)' terugzetten mislukte; zet ze manueel terug met Restore-GameServer."
+            }
+        }
+        throw "Restore van '$Name' naar '$Backup' mislukt: $err. $back"
     }
     Write-GsmLog -Message "Server '$Name' hersteld naar '$Backup'" @log -Result 'Success'
 

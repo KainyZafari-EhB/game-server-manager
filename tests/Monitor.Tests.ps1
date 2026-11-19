@@ -104,6 +104,30 @@ Describe 'Invoke-GameServerMonitor' {
         Get-GsmLog -Server 'mc' | Where-Object result -eq 'Recovered' | Should -Not -BeNullOrEmpty
         (InModuleScope GameServerManager { Get-GsmServerRecord -Name 'mc' }).ReadyForStart | Should -Be 's1'
     }
+
+    It 'does not restart a server the user stopped while the monitor was checking it' {
+        Mock Invoke-GsmOnHost -ModuleName GameServerManager -MockWith {
+            foreach ($h in $GsmHost) {
+                $kind = $script:HS.Keys | Where-Object { $script:HS[$_].ToString() -eq $ScriptBlock.ToString() }
+                $out = $null
+                if ($kind -eq 'MonitorState') {
+                    # The user stops the server while the monitor waits for the host: the container
+                    # has exited, which looks like a crash to the monitor's (older) copy of the record.
+                    InModuleScope GameServerManager { $null = Update-GsmServerRecord -Name 'mc' -Change { param($x) $x.DesiredState = 'Stopped' } }
+                    $out = [pscustomobject]@{ Container = 'gsm-mc'; Exists = $true; Running = $false; Ready = $false; ExitCode = 0; StartedAt = 's1'; UptimeSeconds = $null }
+                }
+                elseif ($kind -eq 'StartContainer') { $script:started.Add("$($h.Name)") }
+                [pscustomobject]@{ Host = $h.Name; Success = $true; Output = $out; Error = $null }
+            }
+        }
+        $r = Invoke-GameServerMonitor
+        $r.Status | Should -Be 'Stopped'
+        $r.Action | Should -Be 'None'
+        $script:started | Should -HaveCount 0
+        $rec = InModuleScope GameServerManager { Get-GsmServerRecord -Name 'mc' }
+        $rec.DesiredState | Should -Be 'Stopped'
+        @($rec.RestartAttempts) | Should -HaveCount 0
+    }
 }
 
 Describe 'Test-GsmTaskDue' {

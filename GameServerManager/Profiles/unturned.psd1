@@ -43,7 +43,15 @@
     # loads the map (not even for LAN players), logging this line.
     LoginTokenErrorPattern = '(GSLT\) is invalid)'
 
+    # Container memory limit = the server's MemoryGB + this.
+    MemoryOverheadGB = 1
+
     MinResources = @{ MemoryGB = 2; CpuCores = 1; DiskGB = 6 }
+
+    # The image updates the game through SteamCMD on every start, and Steam only offers the
+    # newest version. The wrapper below skips that update once the game is installed, unless
+    # this file exists in DataPath: Update-GameServer creates it and restarts the server.
+    Version      = @{ Method = 'FlagFile'; Path = '.gsm-update' }
 
     # Servers/Default/ holds the world (Level), players and config (Commands.dat).
     BackupPaths  = @('Servers')
@@ -53,17 +61,20 @@
     # First start downloads the game through SteamCMD (several GB).
     StartupTimeoutSeconds = 1800
 
-    # The wrapper makes two changes to the image's start scripts (copies in /tmp):
+    # The wrapper makes three changes to the image's start scripts (copies in /tmp):
     # 1. start-server.sh: '+InternetServer/Default' at the end of the command line, so the server
     #    runs as an Internet server (Server Code, GSLT) instead of a LAN-only server.
     # 2. start.sh: Unturned only reads console commands from a terminal (TTY), and the image runs
     #    the server in the background with stdin = /dev/null. The server now gets a terminal
     #    ('script') fed from the file /tmp/console.in.
+    # 3. start-server.sh: no '+app_update' (game update) once the game is installed, unless the
+    #    update flag file (Version.Path) exists; the flag is removed again. See Version above.
     Entrypoint   = '/bin/bash'
-    Command      = @('-c', 'sed ''s/ -sv$/ -sv +InternetServer\/Default/'' /opt/scripts/start-server.sh > /tmp/start-server.sh && chmod 755 /tmp/start-server.sh && sed ''s/^su .*start-server\.sh.* &$/touch \/tmp\/console.in; tail -n0 -F \/tmp\/console.in | script -qfec \x22su ${USER} -c \/tmp\/start-server.sh\x22 \/dev\/null \&/'' /opt/scripts/start.sh > /tmp/start.sh && exec bash /tmp/start.sh')
+    Command      = @('-c', 'sed ''s/ -sv$/ -sv +InternetServer\/Default/'' /opt/scripts/start-server.sh > /tmp/start-server.sh && chmod 755 /tmp/start-server.sh && sed ''s/^su .*start-server\.sh.* &$/touch \/tmp\/console.in; tail -n0 -F \/tmp\/console.in | script -qfec \x22su ${USER} -c \/tmp\/start-server.sh\x22 \/dev\/null \&/'' /opt/scripts/start.sh > /tmp/start.sh && if [ -f /serverdata/serverfiles/Unturned_Headless.x86_64 ] && [ ! -f /serverdata/serverfiles/.gsm-update ]; then sed -i ''s/+app_update .*\\$/\\/'' /tmp/start-server.sh && echo ---GSM: game update skipped, use Update-GameServer---; fi; rm -f /serverdata/serverfiles/.gsm-update; exec bash /tmp/start.sh')
 
     # SIGTERM kills the server without saving, so stopping types 'shutdown' first.
     StopCommand  = 'shutdown'
+    QuitCommands = @('shutdown')
 
     # A command is appended to /tmp/console.in (docker exec, works from any host, no TTY needed).
     # The server answers in its log, which is read for WaitMilliseconds after sending.

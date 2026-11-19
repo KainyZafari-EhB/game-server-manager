@@ -16,6 +16,7 @@
         # Servers
         'New-GameServer', 'Get-GameServer', 'Start-GameServer', 'Stop-GameServer', 'Remove-GameServer',
         'Test-GameServerHealth', 'Set-GameServerLoginToken', 'Get-GameServerJoinInfo', 'Send-GameServerCommand', 'Save-GameServer'
+        'Repair-GameServer', 'Update-GameServer'
         # Backups
         'Backup-GameServer', 'Get-GameServerBackup', 'Restore-GameServer'
         # Monitoring
@@ -23,7 +24,8 @@
         # Reports
         'New-GsmReport', 'Get-GsmReport'
         # Web interface users
-        'Set-GsmWebUser', 'Get-GsmWebUser', 'Remove-GsmWebUser', 'Test-GsmWebCredential'
+        'Set-GsmWebUser', 'Get-GsmWebUser', 'Remove-GsmWebUser', 'Test-GsmWebCredential',
+        'Get-GsmWebLoginLockout', 'Get-GsmWebSecret'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()

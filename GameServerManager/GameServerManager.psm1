@@ -9,3 +9,6 @@ foreach ($folder in 'Private', 'Public') {
         . $file.FullName
     }
 }
+
+# Existing config folders from older versions: make them private too (no-op on Windows).
+if (Test-Path (Get-GsmConfigRoot)) { Protect-GsmFile -Path (Get-GsmConfigRoot) -Directory }

@@ -46,6 +46,17 @@ Describe 'Send-GameServerCommand' {
         $sent[-1].Command | Should -Be 'save'
     }
 
+    It 'treats a stop command typed in the console as a stop, not a crash' {
+        Send-GameServerCommand -Name 'mc' -Command 'stop' | Out-Null
+        (InModuleScope GameServerManager { Get-GsmServerRecord -Name 'mc' }).DesiredState | Should -Be 'Stopped'
+        $null = InModuleScope GameServerManager { Update-GsmServerRecord -Name 'mc' -Change { param($x) $x.DesiredState = 'Running' } }
+    }
+
+    It 'does not treat other commands that contain the word as a stop' {
+        Send-GameServerCommand -Name 'mc' -Command 'say we stop at 10' | Out-Null
+        (InModuleScope GameServerManager { Get-GsmServerRecord -Name 'mc' }).DesiredState | Should -Be 'Running'
+    }
+
     It 'refuses games without console support' {
         @'
 @{ Id = 'noconsole'; DisplayName = 'X'; Image = 'x/y:1'; DataPath = '/d'; ReadyPattern = 'r'

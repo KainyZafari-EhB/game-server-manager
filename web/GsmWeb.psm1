@@ -67,7 +67,11 @@ function Get-GsmServerActionHtml {
             break
         }
         'Unknown' { "<span class=`"hint`">Host niet bereikbaar</span>"; break }
-        'Missing' { "<span class=`"hint`">Container ontbreekt: verwijder de server en maak hem opnieuw aan</span>"; break }
+        'Missing' {
+            Get-GsmButtonHtml -Action "/servers/$n/repair" -Label 'Herstellen' -Class 'primary' -Busy 'Opnieuw aanmaken...' -ConfirmText 'De container opnieuw aanmaken? De wereld blijft behouden.'
+            "<span class=`"hint`">Container ontbreekt</span>"
+            break
+        }
         default {
             Get-GsmButtonHtml -Action "/servers/$n/start" -Label 'Start' -Class 'primary' -Busy 'Starten...'
             Get-GsmButtonHtml -Action "/servers/$n/backup" -Label 'Back-up' -Busy 'Back-up maken...'
@@ -110,8 +114,62 @@ function Initialize-GsmWebRequest {
     Set-GsmAuditUser -UserName $WebEvent.Auth.User.Name
 }
 
+function Get-GsmNoteHtml {
+    # A join-info note (Level: info, warning, error) as a coloured line, with a help link.
+    param([Parameter(Mandatory)]$Note)
+    $cls = switch ($Note.Level) { 'error' { 'flash error' } 'warning' { 'flash warn' } default { 'hint' } }
+    $text = E ($Note.Message -replace '\s*Zie docs/unturned-gslt\.md\.?', '')
+    if ($Note.Help -eq 'gslt') { $text += ' <a href="/help/gslt">Zo maak je een token.</a>' }
+    "<div class=`"$cls`">$text</div>"
+}
+
+function Get-GsmServerLiveHtml {
+    <#
+    .SYNOPSIS
+        The parts of a server page that refresh by themselves: status (#status) and join info
+        (#joininfo). Used by the page and by /servers/:name/live, so the refresh does not run
+        the slow parts of the page (backups list, logs) every 15 seconds.
+    #>
+    param([Parameter(Mandatory)][string]$Name)
+    $s = Get-GameServer -Name $Name
+    $gp = Get-GameProfile -Id $s.Game
+    $health = try {
+        $h = Test-GameServerHealth -Name $Name
+        "Draait: $(if ($h.Running) {'ja'} else {'nee'}) &middot; Klaar: $(if ($h.Ready) {'ja'} else {'nee'})"
+    } catch { "<span class=`"bad`">$(E $_.Exception.Message)</span>" }
+    $version = if ($s.GameVersion) { E $s.GameVersion }
+               elseif ($gp.PSObject.Properties['Version'] -and $gp.Version -and $gp.Version.Method -eq 'Env') { '<span class="warn">niet vastgezet: herstel de server om de versie vast te zetten</span>' }
+               else { 'nieuwste (bijwerken met Update-GameServer)' }
+    $status = @"
+<section id="status" data-live><table>
+<tr><th>Status</th><td>$(Get-GsmBadgeHtml $s.Status)$(if ($s.Error) { "<div class=`"hint bad`">$(E $s.Error)</div>" })</td></tr>
+<tr><th>Game</th><td>$(E $gp.DisplayName)</td></tr><tr><th>Versie</th><td>$version</td></tr><tr><th>Host</th><td>$(E $s.Host)</td></tr>
+<tr><th>Poorten</th><td>$(E $s.Ports)</td></tr><tr><th>Healthcheck</th><td>$health</td></tr>
+</table>
+<p>$(Get-GsmServerActionHtml -Name $Name -Status $s.Status -Detail)</p></section>
+"@
+    $join = Get-GameServerJoinInfo -Name $Name
+    $rows = @("<tr><th>Adres (zelfde netwerk)</th><td>$((@($join.Addresses) | ForEach-Object { "<code>$(E $_)</code>" }) -join ' ') <span class=`"hint`">$(E $join.Protocol.ToUpper())</span></td></tr>")
+    if ($join.ServerCode) {
+        $rows += "<tr><th>Server Code</th><td><code id=`"serverCode`">$(E $join.ServerCode)</code> <button type=`"button`" onclick=`"navigator.clipboard.writeText(document.getElementById('serverCode').textContent); this.textContent='Gekopieerd'`">Kopi&euml;ren</button><div class=`"hint`">In Unturned: Play &rarr; Connect &rarr; vul de code in bij &quot;Host or Server Code&quot;.</div></td></tr>"
+    }
+    $rows += "<tr><th>Wachtwoord</th><td>$(if ($join.PasswordRequired) { 'ja' } else { 'nee' })</td></tr>"
+    if ($gp.PSObject.Properties['LoginTokenFile'] -and $gp.LoginTokenFile) {
+        $state = if ($join.LoginTokenValid -eq $false) { '<span class="badge bad">Ongeldig</span>' } elseif ($join.LoginTokenSet) { '<span class="badge ok">Ingesteld</span>' } else { '<span class="badge warn">Niet ingesteld</span>' }
+        $rows += "<tr><th>Steam login token</th><td>$state</td></tr>"
+    }
+    $notes = (@($join.Notes) | ForEach-Object { Get-GsmNoteHtml -Note $_ }) -join ''
+    [pscustomobject]@{
+        Server   = $s
+        Profile  = $gp
+        Join     = $join
+        Status   = $status
+        JoinInfo = "<div id=`"joininfo`" data-live><table>$($rows -join '')</table>$notes</div>"
+    }
+}
+
 function ConvertTo-GsmPage {
-    param([Parameter(Mandatory)][string]$Title, [string]$Body = '', [string]$Active = '')
+    param([Parameter(Mandatory)][string]$Title, [string]$Body = '', [string]$Active = '', [string]$LiveUrl = '')
     $user = if ($WebEvent.Auth -and $WebEvent.Auth.User) { $WebEvent.Auth.User.Name } else { $null }
     $flash = ''
     foreach ($kind in 'error', 'info', 'console') {
@@ -157,7 +215,7 @@ td.time{white-space:nowrap}.actions{display:flex;flex-wrap:wrap;gap:.35rem}butto
 table.cards td{display:flex;gap:.6rem;border:0;padding:.2rem .3rem}table.cards td[data-label]::before{content:attr(data-label);min-width:6.5rem;color:var(--muted);font-size:.85rem;font-weight:600}
 nav .user{margin-left:0;width:100%}}
 pre.console{background:#0b0e11;color:#d1e7d1;padding:.7rem;border-radius:8px;white-space:pre-wrap}.hint{color:var(--muted);font-size:.85rem}
-</style></head><body>$nav<main><h1>$(E $Title)</h1>$flash$Body</main>
+</style></head><body>$nav<main$(if ($LiveUrl) { " data-live-url=`"$(E $LiveUrl)`"" })><h1>$(E $Title)</h1>$flash$Body</main>
 <script>
 // Disable the button while an action runs (no double clicks) and show what is happening.
 // Only the clicked button gets the busy text. The buttons are disabled a moment later: a button that
@@ -172,12 +230,14 @@ document.addEventListener('submit', e => {
   setTimeout(() => form.querySelectorAll('button').forEach(b => { b.disabled = true; }), 0);
 });
 // Refresh the parts marked data-live every 15 seconds, so crashes and restarts show up without reloading.
+// A page with data-live-url fetches only its live parts from that URL instead of the whole page.
 setInterval(async () => {
   const live = document.querySelectorAll('[data-live]');
   if (!live.length || document.hidden || document.querySelector('form.busy')) return;
   if (document.activeElement && document.activeElement.closest('[data-live]') && document.activeElement.tagName === 'INPUT') return;
   try {
-    const r = await fetch(location.href, { credentials: 'same-origin' });
+    const main = document.querySelector('main');
+    const r = await fetch((main && main.dataset.liveUrl) || location.href, { credentials: 'same-origin' });
     if (!r.ok || r.redirected) return;
     const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
     live.forEach(el => { const fresh = doc.getElementById(el.id); if (fresh) el.replaceWith(fresh); });

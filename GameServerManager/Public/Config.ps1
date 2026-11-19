@@ -15,6 +15,8 @@ function Initialize-GsmConfig {
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
         }
     }
+    # Only this user may read the config (password hashes, session secret): 700 on Linux/macOS.
+    Protect-GsmFile -Path $root -Directory
 
     $settingsFile = Join-Path $root 'settings.json'
     if (-not (Test-Path $settingsFile)) {

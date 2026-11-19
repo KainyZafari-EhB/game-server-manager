@@ -19,12 +19,13 @@ Get-GsmHost                       # maakt bij eerste gebruik de config aan, met 
 Test-GsmHost                      # draait Docker op elke host?
 Get-GsmHostResource               # vrij RAM / CPU / schijf per host (parallel)
 
-New-GameServer -Name survival -Game minecraft-java -HostName local -MemoryGB 4
+New-GameServer -Name survival -Game minecraft-java -HostName local -MemoryGB 4   # nieuwste versie, vastgezet
 Get-GameServer                    # status: Running / Stopped / Crashed / Recovered / Missing / Unknown
 Test-GameServerHealth survival    # draait de container en verscheen de "klaar"-regel?
 Stop-GameServer survival
 Get-GameServer | Start-GameServer # alle hosts tegelijk
 Remove-GameServer survival -KeepData
+Remove-GameServer oud -Force      # ook als de host weg is (alleen de server wordt vergeten)
 
 Add-GsmHost -Name pc-jan -Address 192.168.1.20 -Transport SSH -User jan
 Get-GsmLog -Level WARNING         # gestructureerde logs + audit trail
@@ -39,6 +40,10 @@ Save-GameServer survival
 Backup-GameServer survival                    # wereld + config naar volume 'gsm-backups' op de host
 Get-GameServerBackup survival                 # nieuwste eerst
 Restore-GameServer survival -Backup survival-20261116-120000-manual.tar.gz   # maakt eerst een 'pre-restore'-back-up
+
+Update-GameServer survival                    # back-up, nieuwe versie, en terugzetten als hij niet start
+Update-GameServer survival -Version 1.21.5
+Repair-GameServer survival                    # container opnieuw aanmaken, wereld blijft (bv. bij status Missing)
 
 Invoke-GameServerMonitor                      # één ronde: healthcheck + automatische herstart
 Start-GsmScheduler                            # lus: monitor, autosaves, geplande back-ups, logrotatie (Ctrl+C stopt)
@@ -67,8 +72,8 @@ Webinterface en rapporten:
 
 ```powershell
 Set-GsmWebUser -UserName kainy -Password (Read-Host -AsSecureString 'Wachtwoord')   # eenmalig
-./web/Start-GsmWeb.ps1                     # http://localhost:8080, draait ook de scheduler
-./web/Start-GsmWeb.ps1 -Address 0.0.0.0    # bereikbaar vanaf andere apparaten in het netwerk
+./web/Start-GsmWeb.ps1                     # http://localhost:8080 (alleen deze computer), draait ook de scheduler
+./web/Start-GsmWeb.ps1 -Address 0.0.0.0 -Https   # https://<ip>:8080 vanaf andere apparaten (zelfondertekend certificaat)
 
 New-GsmReport                              # HTML-rapport per host van vandaag (de scheduler maakt elke dag dat van gisteren)
 Get-GsmReport
@@ -77,10 +82,30 @@ Get-GsmReport
 De webinterface toont alleen wat de cmdlets teruggeven: servers met status (fouten in rood), installeren,
 starten/stoppen, console, back-ups en restore, verwijderen, hosts met vrije resources, logs met filter
 en de rapporten. Elke actie komt in de audit trail met de aangemelde gebruiker. Wachtwoorden worden
-als PBKDF2-hash in `users.json` bewaard; formulieren zijn beschermd met een CSRF-token.
+als PBKDF2-hash in `users.json` bewaard; formulieren zijn beschermd met een CSRF-token. Na 5 mislukte
+aanmeldingen wordt die gebruikersnaam 15 minuten geblokkeerd (`Web.LoginMaxAttempts`, `Web.LoginLockoutMinutes`).
+Zonder `-Https` gaan wachtwoorden leesbaar over het netwerk: gebruik `-Https` zodra andere apparaten verbinden
+(of `Web.Https` en eventueel `Web.CertificateFile` met een eigen .pfx/.pem in `settings.json`).
 
-Per server instelbaar bij `New-GameServer`: `-AutosaveMinutes` (standaard 15), `-BackupIntervalMinutes` (360)
-en `-BackupRetention` (7 back-ups). In `settings.json`: `Restart.MaxAttempts` (3) binnen `Restart.WindowMinutes` (30).
+Per server instelbaar bij `New-GameServer`: `-AutosaveMinutes` (standaard 15), `-BackupIntervalMinutes` (360),
+`-BackupRetention` (7 back-ups), `-MemoryGB` en voor Minecraft `-GameVersion`. In `settings.json`:
+`Restart.MaxAttempts` (3) binnen `Restart.WindowMinutes` (30).
+
+**Versies.** Een herstart mag een wereld nooit ongemerkt naar een nieuwe gameversie brengen (dat kan niet terug).
+Minecraft krijgt bij het aanmaken de nieuwste versie (of `-GameVersion`), en die blijft vast. Unturned slaat de
+Steam-update bij het starten over zodra de game geïnstalleerd is. Bijwerken gebeurt alleen met `Update-GameServer`:
+eerst een back-up, dan de nieuwe versie, en als de server daarna niet klaar raakt, komen de oude versie en de
+wereld terug (bij Unturned alleen de wereld: Steam biedt enkel de nieuwste versie).
+
+**Geheugen.** Elke container krijgt een geheugenlimiet (`MemoryGB` + `MemoryOverheadGB` uit het profiel), zodat één
+server de host niet kan laten vastlopen. Bij het (manueel) starten wordt gecontroleerd of de host nog genoeg vrij RAM heeft.
+
+### Bijwerken vanaf een oudere versie van deze tool
+
+Servers die eerder gemaakt zijn, hebben nog een container zonder vaste versie (Minecraft), zonder update-stop
+(Unturned) en zonder geheugenlimiet. `Repair-GameServer <naam>` maakt de container opnieuw aan en houdt de wereld;
+bij Minecraft leest hij de versie die de server nu draait uit de log (of geef `-GameVersion`). Een wachtwoord dat
+vroeger leesbaar in `servers/<naam>.json` stond, wordt daar automatisch uit verwijderd.
 
 ## Configuratie (buiten de repository)
 
@@ -93,7 +118,8 @@ en `-BackupRetention` (7 back-ups). In `settings.json`: `Restart.MaxAttempts` (3
 Inhoud: `settings.json`, `hosts.csv` (Name, Address, Transport, User, Port, KeyFile), `servers/<naam>.json`,
 `logs/<host>/gsm-<datum>.jsonl` (logbestanden per host, met rotatie), `logs/<host>/status-<datum>.jsonl`
 (statusmetingen voor de uptime), `reports/<host>/report-<datum>.html`, `users.json` (webgebruikers),
-`web-secret.txt` (sessiesleutel) en `profiles/` (eigen game-profielen).
+`web-secret.txt` (sessiesleutel), `login-attempts.json` (recente mislukte aanmeldingen) en `profiles/` (eigen game-profielen).
+Op Linux/macOS is de map alleen leesbaar voor de eigenaar (700, bestanden 600): ze bevat wachtwoord-hashes en de sessiesleutel.
 
 ## Structuur
 
@@ -102,6 +128,7 @@ GameServerManager/
   Public/      cmdlets voor de gebruiker en de webinterface
   Private/     interne functies: config, logging, remoting, validatie, serveropslag
   Private/HostScripts.ps1   script blocks die OP de host draaien (Docker-aanroepen)
+  Private/ContainerSpec.ps1 de container van een server (aanmaken, herstellen, bijwerken)
   Profiles/    game-profielen als data (.psd1)
 web/           webinterface (Pode): Start-GsmWeb.ps1 (routes) en GsmWeb.psm1 (HTML-hulpfuncties)
 tests/         Pester-tests (Docker en Remoting zijn gemockt)
@@ -113,7 +140,13 @@ Ontwerpkeuzes:
   `HostScripts.ps1` zijn zelfstandig en Windows PowerShell 5.1-compatibel.
 - **`Invoke-GsmOnHost`** voert per host uit via `ForEach-Object -Parallel`; een host die faalt houdt de andere niet tegen.
 - **Gewenste toestand** (`DesiredState`) staat in het serverbestand. Een container die niet draait terwijl hij
-  zou moeten draaien = *Crashed*; de monitor herstart hem dan, tot het maximum aantal pogingen.
+  zou moeten draaien = *Crashed*; de monitor herstart hem dan, tot het maximum aantal pogingen. Een stop schrijft
+  eerst de gewenste toestand en stopt dan pas, en `stop`/`shutdown` in de console telt ook als stop: zo ziet de
+  monitor een stop nooit als crash.
+- **Serverbestanden worden onder een slot aangepast** (`Update-GsmServerRecord`, een named mutex per server): de
+  webinterface, de scheduler en een PowerShell-venster werken tegelijk, en elk leest de laatste versie, past alleen
+  zijn eigen velden aan en schrijft ze terug. Zo kan de monitor een stop van de gebruiker niet ongedaan maken.
+- **Eén containerdefinitie** (`New-GsmContainerSpec`) voor aanmaken, herstellen en bijwerken.
 - **Back-ups via een helpercontainer** (`alpine`, tar) in een Docker-volume: werkt hetzelfde op Windows- en Linux-hosts.
   Bij Minecraft worden saves gepauzeerd tijdens de back-up (`save-off` / `save-all flush` / `save-on`).
 - **Pure beslislogica** (poorten, resources, monitorbeslissing, retentie, planning) staat los van Docker-aanroepen,
@@ -129,12 +162,14 @@ Ontwerpkeuzes:
 ./Invoke-Tests.ps1 -Integration    # ook de tests met echte Docker: Minecraft lokaal, en een tweede
                                    # host via SSH (een container met eigen Docker, sshd en pwsh)
 ./Invoke-Tests.ps1 -CodeCoverage
+./tests/Integration/Invoke-LifecycleCheck.ps1   # snelle controle met echte Docker en een testgame (alpine):
+                                                # stop/monitor, crash, update + rollback, herstel, restore, blokkering
 ```
 
 ## Status
 
 Alle onderdelen uit het projectvoorstel zijn gebouwd en getest:
-127 unit tests en 12 integratietests met echte Docker (6 lokaal, 6 op een tweede host via SSH).
+176 unit tests en 13 integratietests met echte Docker (lokaal, en een tweede host via SSH).
 
 Met echte servers getest:
 - Minecraft: installeren, klaar-regel, console, autosave, back-up en restore, crash met automatische
@@ -146,6 +181,11 @@ Met echte servers getest:
   (status Unknown), verwijderen. De tweede host is een gesimuleerde host (container), geen tweede pc.
 - Webinterface: login, alle pagina's en acties, CSRF-bescherming, foutmeldingen, audit-gebruiker
 - Dagrapport: uptime, crashes, herstarts en back-ups uit echte monitorrondes
+- Met een testgame in een echte container: een stop terwijl de monitor in een ander proces draait (geen herstart),
+  `shutdown` via de console, crash en herstel, vaste versie en geheugenlimiet, update met back-up en rollback,
+  herstellen van een ontbrekende container (wereld behouden, versie uit de log), RAM-controle bij het starten,
+  rollback van een mislukte restore, verwijderen met `-Force`, blokkering na mislukte aanmeldingen, en de
+  webinterface over HTTPS (Secure/HttpOnly-cookie, live-onderdelen, herstellen via de knop)
 
 Niet getest: een Windows-host via WinRM, en een echte Unturned-speler die verbindt (met een geldige
 token en de Server Code); dat vraagt een Unturned-client en een eigen token.

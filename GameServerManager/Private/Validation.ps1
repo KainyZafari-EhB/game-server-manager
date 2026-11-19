@@ -24,6 +24,16 @@ function Test-GsmGameProfile {
             $problems.Add("BackupPaths: ongeldig pad '$bp'")
         }
     }
+    if ($GameProfile['Version']) {
+        $v = $GameProfile.Version
+        if ($v.Method -eq 'Env') {
+            if (-not $v.Env) { $problems.Add("Version: 'Env' (naam van de omgevingsvariabele) ontbreekt") }
+        }
+        elseif ($v.Method -eq 'FlagFile') {
+            if ($v.Path -notmatch '^[A-Za-z0-9._][A-Za-z0-9._/-]*$' -or $v.Path -match '\.\.') { $problems.Add("Version: ongeldig pad '$($v.Path)'") }
+        }
+        else { $problems.Add("Version: Method moet 'Env' of 'FlagFile' zijn") }
+    }
     if ($GameProfile['MinResources']) {
         foreach ($r in 'MemoryGB', 'CpuCores', 'DiskGB') {
             if (-not $GameProfile.MinResources.ContainsKey($r)) { $problems.Add("MinResources mist '$r'") }

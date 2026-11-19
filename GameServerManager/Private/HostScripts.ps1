@@ -66,7 +66,7 @@ $script:HostScript.UsedPorts = {
 
 # Spec: ContainerName, Image, Volume, DataPath, Ports (array "host:container/proto"),
 #       Environment (hashtable), Labels (hashtable), Interactive (bool),
-#       Entrypoint (string, optional), Command (string[], optional)
+#       Entrypoint (string, optional), Command (string[], optional), MemoryLimitGB (int, optional)
 $script:HostScript.CreateContainer = {
     param($Spec)
     $pull = & docker pull $Spec.Image 2>&1
@@ -76,6 +76,7 @@ $script:HostScript.CreateContainer = {
         '-v', ($Spec.Volume + ':' + $Spec.DataPath))
     # Keep stdin open (no TTY) so console commands can be piped in with docker attach.
     if ($Spec.Interactive) { $a += '-i' }
+    if ($Spec.MemoryLimitGB) { $a += @('--memory', ([string][int]$Spec.MemoryLimitGB + 'g')) }
     foreach ($p in $Spec.Ports) { $a += @('-p', $p) }
     foreach ($k in $Spec.Environment.Keys) { $a += @('-e', ($k + '=' + $Spec.Environment[$k])) }
     foreach ($k in $Spec.Labels.Keys) { $a += @('--label', ($k + '=' + $Spec.Labels[$k])) }
@@ -296,4 +297,11 @@ $script:HostScript.SetConfigLine = {
     $sh = 'set -f; mkdir -p /data/$(dirname $P) && touch /data/$P && grep -v ^$K /data/$P > /tmp/c; echo $K $V >> /tmp/c && cat /tmp/c > /data/$P && chmod 666 /data/$P'
     $out = & docker run --rm -v ($Volume + ':/data') -e ('P=' + $Path) -e ('K=' + $Key) -e ('V=' + $Value) $HelperImage sh -c $sh 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Configuratie schrijven mislukt: $(($out | Out-String).Trim())" }
+}
+
+# Creates an empty file in the data volume (e.g. the flag that lets the game update on its next start).
+$script:HostScript.TouchFile = {
+    param([string]$Volume, [string]$Path, [string]$HelperImage)
+    $out = & docker run --rm -v ($Volume + ':/data') -e ('P=' + $Path) $HelperImage sh -c 'set -f; touch /data/$P && chmod 666 /data/$P' 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Bestand in de data aanmaken mislukt: $(($out | Out-String).Trim())" }
 }

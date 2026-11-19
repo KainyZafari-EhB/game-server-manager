@@ -57,6 +57,16 @@ Describe 'Server buttons' {
         $html | Should -Match '/servers/mc/start'
         $html | Should -Not -Match '/servers/mc/stop'
     }
+    It 'offers to repair a server whose container is missing' {
+        Get-GsmServerActionHtml -Name 'mc' -Status 'Missing' | Should -Match '/servers/mc/repair'
+    }
+    It 'colours join notes by level and links the token help' {
+        Get-GsmNoteHtml -Note ([pscustomobject]@{ Level = 'error'; Message = 'kapot'; Help = $null }) | Should -Match 'flash error'
+        $html = Get-GsmNoteHtml -Note ([pscustomobject]@{ Level = 'warning'; Message = 'Geen token. Zie docs/unturned-gslt.md.'; Help = 'gslt' })
+        $html | Should -Match 'flash warn'
+        $html | Should -Match 'href="/help/gslt"'
+        $html | Should -Not -Match 'docs/unturned'
+    }
     It 'offers no actions when the host is unreachable' {
         Get-GsmServerActionHtml -Name 'mc' -Status 'Unknown' | Should -Not -Match '<form'
     }
@@ -79,7 +89,7 @@ Describe 'Web server script' {
     It 'only calls exported module functions (private ones fail inside Pode)' {
         $exported = (Import-PowerShellDataFile (Join-Path $PSScriptRoot '..' 'GameServerManager' 'GameServerManager.psd1')).FunctionsToExport
         $helpers = (Get-Command -Module GsmWeb).Name
-        $text = Get-Content (Join-Path $PSScriptRoot '..' 'web' 'Start-GsmWeb.ps1') -Raw
+        $text = (Get-Content (Join-Path $PSScriptRoot '..' 'web' 'Start-GsmWeb.ps1') -Raw) + (Get-Content (Join-Path $PSScriptRoot '..' 'web' 'GsmWeb.psm1') -Raw)
         $used = [regex]::Matches($text, '\b[A-Z][a-z]+-(?:Gsm|Game)[A-Za-z]+') | ForEach-Object Value | Sort-Object -Unique
         $used | Where-Object { $_ -notin $exported -and $_ -notin $helpers -and $_ -ne 'Start-GsmWeb' } | Should -BeNullOrEmpty
     }

@@ -42,3 +42,45 @@ Describe 'Web users' {
         Test-GsmWebCredential -UserName 'kainy' -Password (S 'New-Password-2') | Should -BeFalse
     }
 }
+
+Describe 'Login lockout' {
+    It 'locks a user name after 5 failed logins, even for the right password' {
+        Set-GsmWebUser -UserName 'lockme' -Password (S 'Right-Password-1')
+        1..5 | ForEach-Object { Test-GsmWebCredential -UserName 'lockme' -Password (S 'wrong-wrong') | Out-Null }
+        Get-GsmWebLoginLockout -UserName 'lockme' | Should -BeGreaterThan 0
+        Test-GsmWebCredential -UserName 'lockme' -Password (S 'Right-Password-1') | Should -BeFalse
+        (Get-GsmLog | Where-Object action -eq 'Login' | Select-Object -First 1).result | Should -Be 'Locked'
+    }
+    It 'does not lock other user names' {
+        Get-GsmWebLoginLockout -UserName 'kainy' | Should -Be 0
+    }
+    It 'forgets earlier failures after a good login' {
+        Set-GsmWebUser -UserName 'oops' -Password (S 'Right-Password-2')
+        1..4 | ForEach-Object { Test-GsmWebCredential -UserName 'oops' -Password (S 'typo-typo') | Out-Null }
+        Test-GsmWebCredential -UserName 'oops' -Password (S 'Right-Password-2') | Should -BeTrue
+        Test-GsmWebCredential -UserName 'oops' -Password (S 'typo-typo') | Out-Null
+        Get-GsmWebLoginLockout -UserName 'oops' | Should -Be 0
+    }
+    It 'unlocks after the lockout time (pure rule)' {
+        InModuleScope GameServerManager {
+            $now = Get-Date '2026-01-01T12:00:00'
+            $five = 1..5 | ForEach-Object { $now.AddMinutes(-$_) }
+            Get-GsmLoginLockoutMinutes -Failures $five -MaxAttempts 5 -LockoutMinutes 15 -Now $now | Should -Be 14
+            Get-GsmLoginLockoutMinutes -Failures $five -MaxAttempts 5 -LockoutMinutes 15 -Now $now.AddMinutes(15) | Should -Be 0
+            Get-GsmLoginLockoutMinutes -Failures $five[0..3] -MaxAttempts 5 -LockoutMinutes 15 -Now $now | Should -Be 0
+        }
+    }
+}
+
+Describe 'Web session secret' {
+    It 'is made once and kept' {
+        $a = Get-GsmWebSecret
+        $a.Length | Should -BeGreaterThan 40
+        Get-GsmWebSecret | Should -Be $a
+    }
+    It 'is readable by the owner only (Linux/macOS)' -Skip:$IsWindows {
+        $null = Get-GsmWebSecret
+        [int](Get-Item (Join-Path $env:GSM_HOME 'web-secret.txt')).UnixFileMode | Should -Be 384   # 0600
+        [int](Get-Item $env:GSM_HOME).UnixFileMode | Should -Be 448                                 # 0700
+    }
+}

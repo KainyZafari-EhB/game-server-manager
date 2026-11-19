@@ -48,51 +48,62 @@ function Invoke-GameServerMonitor {
         }
         $d = Get-GsmMonitorDecision -Record $rec -State $state -HostReachable $reachable `
             -MaxAttempts $settings.Restart.MaxAttempts -WindowMinutes $settings.Restart.WindowMinutes -StartupTimeoutSeconds $timeout
+        $restartAllowed = $d.Action -eq 'Restart' -and $PSCmdlet.ShouldProcess($rec.Name, 'Automatisch herstarten')
 
         $log = @{ HostName = $rec.Host; Server = $rec.Name; Action = 'Monitor' }
-        $previous = $rec.LastMonitorStatus
-        $changed = $d.Status -ne $previous
 
-        switch ($d.Action) {
-            'Restart' {
-                if ($PSCmdlet.ShouldProcess($rec.Name, 'Automatisch herstarten')) {
-                    $rec.RestartAttempts = @($d.Attempts | ForEach-Object { $_.ToString('o') })
-                    $rec.LastRecoveredAt = (Get-Date).ToString('o')
-                    Write-GsmLog -Level WARNING -Message "Server '$($rec.Name)': $($d.Message)" @log -Result 'Restarting'
-                    $toRestart.Add($rec.Name)
-                }
+        # Write only the monitor's own fields, on a fresh copy of the record under its lock: a
+        # stop that happened since this round started must not be undone, and is not a crash.
+        $outcome = @{ Restart = $false; Status = $d.Status; Previous = $null; StartedBy = $null }
+        $saved = Update-GsmServerRecord -Name $rec.Name -Change {
+            param($fresh)
+            $outcome.Previous = $fresh.LastMonitorStatus
+            $outcome.StartedBy = $fresh.LastStartedBy
+            if ($fresh.DesiredState -ne 'Running' -and $d.Status -notin 'Unknown', 'Stopped') {
+                $outcome.Status = 'Stopped'   # stopped by the user while this round was running
             }
-            'GiveUp' {
-                $rec.RecoveryFailed = $true
-                Write-GsmLog -Level ERROR -Message "Server '$($rec.Name)': $($d.Message)" @log -Result 'GaveUp'
+            elseif ($restartAllowed) {
+                $fresh.RestartAttempts = @($d.Attempts | ForEach-Object { $_.ToString('o') })
+                $fresh.LastRecoveredAt = (Get-Date).ToString('o')
+                $outcome.Restart = $true
             }
-            default {
-                if ($changed) {
-                    switch ($d.Status) {
-                        'Missing'  { Write-GsmLog -Level ERROR -Message "Server '$($rec.Name)': $($d.Message)" @log -Result 'Missing' }
-                        'NotReady' { Write-GsmLog -Level WARNING -Message "Server '$($rec.Name)': $($d.Message)" @log -Result 'NotReady' }
-                        'Unknown'  { Write-GsmLog -Level WARNING -Message "Server '$($rec.Name)': host '$($rec.Host)' niet bereikbaar" @log -Result 'Unknown' }
-                        'Healthy'  {
-                            if ($rec.LastStartedBy -eq 'monitor') {
-                                Write-GsmLog -Message "Server '$($rec.Name)' is hersteld en weer klaar" @log -Result 'Recovered'
-                            }
-                        }
+            elseif ($d.Action -eq 'GiveUp') {
+                $fresh.RecoveryFailed = $true
+            }
+            if ($outcome.Status -eq 'Healthy' -and $state) { $fresh.ReadyForStart = $state.StartedAt }
+            $fresh.LastMonitorStatus = $outcome.Status
+        }
+        if (-not $saved) { continue }   # removed while this round was running
+        $changed = $outcome.Status -ne $outcome.Previous
+
+        if ($outcome.Restart) {
+            Write-GsmLog -Level WARNING -Message "Server '$($rec.Name)': $($d.Message)" @log -Result 'Restarting'
+            $toRestart.Add($rec.Name)
+        }
+        elseif ($d.Action -eq 'GiveUp' -and $outcome.Status -eq 'GaveUp') {
+            Write-GsmLog -Level ERROR -Message "Server '$($rec.Name)': $($d.Message)" @log -Result 'GaveUp'
+        }
+        elseif ($changed) {
+            switch ($outcome.Status) {
+                'Missing'  { Write-GsmLog -Level ERROR -Message "Server '$($rec.Name)': $($d.Message)" @log -Result 'Missing' }
+                'NotReady' { Write-GsmLog -Level WARNING -Message "Server '$($rec.Name)': $($d.Message)" @log -Result 'NotReady' }
+                'Unknown'  { Write-GsmLog -Level WARNING -Message "Server '$($rec.Name)': host '$($rec.Host)' niet bereikbaar" @log -Result 'Unknown' }
+                'Healthy'  {
+                    if ($outcome.StartedBy -eq 'monitor') {
+                        Write-GsmLog -Message "Server '$($rec.Name)' is hersteld en weer klaar" @log -Result 'Recovered'
                     }
                 }
             }
         }
-
-        if ($d.Status -eq 'Healthy' -and $state) { $rec.ReadyForStart = $state.StartedAt }
-        $rec.LastMonitorStatus = $d.Status
-        Save-GsmServerRecord -Record $rec
-        Write-GsmStatusSample -HostName $rec.Host -Server $rec.Name -Status $d.Status
+        Write-GsmStatusSample -HostName $rec.Host -Server $rec.Name -Status $outcome.Status
+        $action = if ($outcome.Restart) { 'Restart' } elseif ($outcome.Status -eq 'GaveUp') { $d.Action } else { 'None' }
 
         [pscustomobject]@{
             PSTypeName = 'Gsm.MonitorResult'
             Name       = $rec.Name
             Host       = $rec.Host
-            Status     = $d.Status
-            Action     = $d.Action
+            Status     = $outcome.Status
+            Action     = $action
             Message    = $d.Message
         }
     }

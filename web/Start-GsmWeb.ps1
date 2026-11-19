@@ -8,10 +8,14 @@
     Login is required (users: Set-GsmWebUser). Every action is recorded in the audit trail
     with the logged-in user. A timer runs the scheduler (monitor, autosaves, backups,
     log rotation, daily report) every HealthCheckIntervalSeconds.
+.PARAMETER Https
+    Serve over HTTPS, with a self-signed certificate unless -CertificateFile (.pfx or .pem) is
+    given. Use this whenever other devices connect: over plain HTTP the login password travels
+    readable through the network. Also settable in settings.json (Web.Https, Web.CertificateFile).
 .EXAMPLE
     Set-GsmWebUser -UserName kainy -Password (Read-Host -AsSecureString 'Wachtwoord')
-    ./web/Start-GsmWeb.ps1                 # http://localhost:8080
-    ./web/Start-GsmWeb.ps1 -Address 0.0.0.0 -Port 8080   # reachable from other devices
+    ./web/Start-GsmWeb.ps1                 # http://localhost:8080 (only this computer)
+    ./web/Start-GsmWeb.ps1 -Address 0.0.0.0 -Https   # https://<ip>:8080 from other devices
 #>
 # The browser sends the login and server passwords as plain form fields; they are turned into a
 # SecureString straight away and never stored or logged.
@@ -22,6 +26,8 @@
 param(
     [string]$Address,
     [int]$Port,
+    [switch]$Https,
+    [string]$CertificateFile,
     [switch]$NoScheduler
 )
 $ErrorActionPreference = 'Stop'
@@ -36,23 +42,28 @@ if (-not (Get-GsmWebUser)) {
 $settings = Get-GsmSetting
 if (-not $Address) { $Address = $settings.Web.Address }
 if (-not $Port) { $Port = $settings.Web.Port }
+if (-not $Https) { $Https = [bool]$settings.Web.Https }
+if (-not $CertificateFile) { $CertificateFile = "$($settings.Web.CertificateFile)" }
+if ($CertificateFile -and -not (Test-Path $CertificateFile)) { throw "Certificaat '$CertificateFile' niet gevonden." }
 $interval = [math]::Max(10, [int]$settings.HealthCheckIntervalSeconds)
-
-# Session secret: generated once, kept in the config folder (outside the repository).
-$secretFile = Join-Path (Initialize-GsmConfig) 'web-secret.txt'
-if (-not (Test-Path $secretFile)) {
-    [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)) | Set-Content -Path $secretFile
+if (-not $Https -and $Address -notin 'localhost', '127.0.0.1', '::1') {
+    Write-Warning "De webinterface is bereikbaar vanaf andere apparaten via HTTP: wachtwoorden gaan leesbaar over het netwerk. Start met -Https."
 }
-$secret = (Get-Content -Path $secretFile -Raw).Trim()
+
+# Session secret: generated once, kept in the config folder (outside the repository, owner-only).
+$secret = Get-GsmWebSecret
 
 Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
-    Add-PodeEndpoint -Address $Address -Port $Port -Protocol Http
+    if ($Https -and $CertificateFile) { Add-PodeEndpoint -Address $Address -Port $Port -Protocol Https -Certificate $CertificateFile }
+    elseif ($Https) { Add-PodeEndpoint -Address $Address -Port $Port -Protocol Https -SelfSigned }
+    else { Add-PodeEndpoint -Address $Address -Port $Port -Protocol Http }
     New-PodeLoggingMethod -Terminal | Enable-PodeErrorLogging
 
     Import-PodeModule -Path $modulePath
     Import-PodeModule -Path $webModulePath
 
-    Enable-PodeSessionMiddleware -Secret $secret -Duration 7200 -Extend
+    # HttpOnly: scripts cannot read the session cookie. Secure (HTTPS only): never sent over plain HTTP.
+    Enable-PodeSessionMiddleware -Secret $secret -Duration 7200 -Extend -HttpOnly -Secure:$Https
     Enable-PodeCsrfMiddleware
 
     New-PodeAuthScheme -Form | Add-PodeAuth -Name 'Login' -FailureUrl '/login' -SuccessUrl '/' -ScriptBlock {
@@ -61,6 +72,8 @@ Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
         if (Test-GsmWebCredential -UserName $username -Password $secure) {
             return @{ User = @{ Name = $username } }
         }
+        $locked = Get-GsmWebLoginLockout -UserName "$username"
+        if ($locked) { return @{ Message = "Te veel mislukte pogingen. Probeer opnieuw over $locked minuten." } }
         @{ Message = 'Ongeldige gebruikersnaam of wachtwoord.' }
     }
 
@@ -114,7 +127,8 @@ Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
             $pw = if ($_.PasswordFile -or $_.PasswordEnv) { '1' } else { '0' }
             $tok = if ($_.LoginTokenFile) { '1' } else { '0' }
             $port = @($_.Ports)[0]
-            "<option value=`"$(E $_.Id)`" data-password=`"$pw`" data-token=`"$tok`" data-port=`"$(E $port.DefaultHostPort)/$(E $port.Protocol)`">$(E $_.DisplayName)</option>"
+            $ver = if ($_.PSObject.Properties['Version'] -and $_.Version -and $_.Version.Method -eq 'Env') { '1' } else { '0' }
+            "<option value=`"$(E $_.Id)`" data-password=`"$pw`" data-token=`"$tok`" data-version=`"$ver`" data-port=`"$(E $port.DefaultHostPort)/$(E $port.Protocol)`">$(E $_.DisplayName)</option>"
         }) -join ''
         $hosts = (Get-GsmHost | ForEach-Object { "<option value=`"$(E $_.Name)`">$(E $_.Name) ($(E $_.Address))</option>" }) -join ''
         $body = @"
@@ -124,6 +138,8 @@ Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
 <div class="hint">Kleine letters, cijfers en '-'</div></div>
 <div><label for="game">Game</label><select id="game" name="game">$games</select></div>
 <div><label for="host">Host</label><select id="host" name="host">$hosts</select></div>
+<div id="versionField"><label for="gameVersion">Versie (leeg = nieuwste)</label><input id="gameVersion" name="gameVersion" placeholder="bv. 1.21.4" pattern="[A-Za-z0-9][A-Za-z0-9._+-]{0,39}">
+<div class="hint">De server blijft op deze versie, ook na een herstart. Bijwerken kan later.</div></div>
 <div><label for="memory">Geheugen (GB, leeg = minimum)</label><input id="memory" name="memory" type="number" min="1" max="256"></div>
 <div><label for="port">Poort (leeg = automatisch)</label><input id="port" name="port" type="number" min="1" max="65535">
 <div class="hint" id="portHint"></div></div>
@@ -150,6 +166,9 @@ function updateGame() {
   const tok = o.dataset.token === '1';
   document.getElementById('tokenField').style.display = tok ? '' : 'none';
   if (!tok) document.getElementById('loginToken').value = '';
+  const ver = o.dataset.version === '1';
+  document.getElementById('versionField').style.display = ver ? '' : 'none';
+  if (!ver) document.getElementById('gameVersion').value = '';
   document.getElementById('portHint').textContent = 'Standaard ' + o.dataset.port + ', of de eerstvolgende vrije poort';
 }
 game.addEventListener('change', updateGame); updateGame();
@@ -167,6 +186,7 @@ game.addEventListener('change', updateGame); updateGame();
             BackupRetention = [math]::Max(1, [int]"0$($d['retention'])")
         }
         if ("$($d['memory'])") { $params.MemoryGB = [int]$d['memory'] }
+        if ("$($d['gameVersion'])".Trim()) { $params.GameVersion = "$($d['gameVersion'])".Trim() }
         if ("$($d['port'])") { $params.Port = @{ game = [int]$d['port'] } }
         if ("$($d['password'])") { $params.Password = ConvertTo-SecureString -String "$($d['password'])" -AsPlainText -Force }
         if ("$($d['loginToken'])".Trim()) { $params.LoginToken = ConvertTo-SecureString -String "$($d['loginToken'])".Trim() -AsPlainText -Force }
@@ -177,34 +197,13 @@ game.addEventListener('change', updateGame); updateGame();
     Add-PodeRoute -Method Get -Path '/servers/:name' -Authentication Login -ScriptBlock {
         Initialize-GsmWebRequest
         $name = $WebEvent.Parameters['name']
-        try { $s = Get-GameServer -Name $name } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message; Move-PodeResponseUrl -Url '/'; return }
+        try { $live = Get-GsmServerLiveHtml -Name $name } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message; Move-PodeResponseUrl -Url '/'; return }
         $n = [uri]::EscapeDataString($name)
-        $gameNames = Get-GsmGameNameMap
-        $game = if ($gameNames.ContainsKey($s.Game)) { $gameNames[$s.Game] } else { $s.Game }
-        $health = try { $h = Test-GameServerHealth -Name $name; "Draait: $(if ($h.Running) {'ja'} else {'nee'}) &middot; Klaar: $(if ($h.Ready) {'ja'} else {'nee'})" } catch { "<span class=`"bad`">$(E $_.Exception.Message)</span>" }
-        $join = try { Get-GameServerJoinInfo -Name $name } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message; $null }
-        $joinHtml = ''
-        if ($join) {
-            $rows = @("<tr><th>Adres (zelfde netwerk)</th><td>$((@($join.Addresses) | ForEach-Object { "<code>$(E $_)</code>" }) -join ' ') <span class=`"hint`">$(E $join.Protocol.ToUpper())</span></td></tr>")
-            if ($join.ServerCode) {
-                $rows += "<tr><th>Server Code</th><td><code id=`"serverCode`">$(E $join.ServerCode)</code> <button type=`"button`" onclick=`"navigator.clipboard.writeText(document.getElementById('serverCode').textContent); this.textContent='Gekopieerd'`">Kopi&euml;ren</button><div class=`"hint`">In Unturned: Play &rarr; Connect &rarr; vul de code in bij &quot;Host or Server Code&quot;.</div></td></tr>"
-            }
-            $rows += "<tr><th>Wachtwoord</th><td>$(if ($join.PasswordRequired) { 'ja' } else { 'nee' })</td></tr>"
-            $gp = Get-GameProfile -Id $s.Game
-            if ($gp.LoginTokenFile) {
-                $state = if ($join.LoginTokenValid -eq $false) { '<span class="badge bad">Ongeldig</span>' } elseif ($join.LoginTokenSet) { '<span class="badge ok">Ingesteld</span>' } else { '<span class="badge warn">Niet ingesteld</span>' }
-                $rows += "<tr><th>Steam login token</th><td>$state</td></tr>"
-            }
-            $notes = ($join.Notes | ForEach-Object {
-                $cls = if ($_ -match 'ongeldig') { 'flash error' } elseif ($_ -match '^Geen Steam login') { 'flash warn' } else { 'hint' }
-                # The module points to the repo guide; in the browser, link to the help page instead.
-                $text = (E $_) -replace 'Zie docs/unturned-gslt\.md\.?', '<a href="/help/gslt">Zo maak je een token.</a>'
-                "<div class=`"$cls`">$text</div>"
-            }) -join ''
-            $tokenForm = ''
-            if ($gp.LoginTokenFile) {
-                $clear = if ($join.LoginTokenSet) { " <button name=`"clear`" value=`"1`" formnovalidate class=`"danger`" data-busy=`"Verwijderen...`">Token verwijderen</button>" } else { '' }
-                $tokenForm = @"
+        $gp = $live.Profile
+        $tokenForm = ''
+        if ($gp.PSObject.Properties['LoginTokenFile'] -and $gp.LoginTokenFile) {
+            $clear = if ($live.Join.LoginTokenSet) { " <button name=`"clear`" value=`"1`" formnovalidate class=`"danger`" data-busy=`"Verwijderen...`">Token verwijderen</button>" } else { '' }
+            $tokenForm = @"
 <h3>Steam login token (GSLT) instellen</h3>
 <form method="post" action="/servers/$n/logintoken">$(Get-GsmCsrfFieldHtml)
 <input name="loginToken" type="password" autocomplete="off" spellcheck="false" placeholder="Plak hier de token" required>
@@ -212,9 +211,8 @@ game.addEventListener('change', updateGame); updateGame();
 <div class="hint">Maak een token op <a href="https://steamcommunity.com/dev/managegameservers" target="_blank" rel="noopener">steamcommunity.com/dev/managegameservers</a> met App ID <b>304930</b>. <a href="/help/gslt">Stap-voor-stap uitleg</a></div>
 </form>
 "@
-            }
-            $joinHtml = "<section id=`"join`"><h2>Verbinden</h2><div id=`"joininfo`" data-live><table>$($rows -join '')</table>$notes</div>$tokenForm</section>"
         }
+        $joinHtml = "<section id=`"join`"><h2>Verbinden</h2>$($live.JoinInfo)$tokenForm</section>"
         $backups = try { @(Get-GameServerBackup -Name $name) } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message; @() }
         $brows = foreach ($b in $backups) {
             $restore = "<form method=`"post`" action=`"/servers/$n/restore`" class=`"inline`" onsubmit=`"return confirm('De huidige wereld wordt vervangen door deze back-up. Doorgaan?')`">$(Get-GsmCsrfFieldHtml)<input type=`"hidden`" name=`"backup`" value=`"$(E $b.Name)`"><button data-busy=`"Herstellen...`">Herstellen</button></form>"
@@ -226,25 +224,34 @@ game.addEventListener('change', updateGame); updateGame();
             "<tr class=`"$(Get-GsmLevelClass $l.level)`"><td class=`"time`" data-label=`"Tijd`">$(E ([datetime]$l.timestamp).ToString('dd/MM HH:mm:ss'))</td><td data-label=`"Niveau`">$(E $l.level)</td><td data-label=`"Gebruiker`">$(E $l.user)</td><td data-label=`"Bericht`">$(E $l.message)</td></tr>"
         }
         $body = @"
-<section id="status" data-live><table>
-<tr><th>Status</th><td>$(Get-GsmBadgeHtml $s.Status)$(if ($s.Error) { "<div class=`"hint bad`">$(E $s.Error)</div>" })</td></tr>
-<tr><th>Game</th><td>$(E $game)</td></tr><tr><th>Host</th><td>$(E $s.Host)</td></tr>
-<tr><th>Poorten</th><td>$(E $s.Ports)</td></tr><tr><th>Healthcheck</th><td>$health</td></tr>
-</table>
-<p>$(Get-GsmServerActionHtml -Name $name -Status $s.Status -Detail)</p></section>
+$($live.Status)
 $joinHtml
 <section><h2>Console</h2>
 <form method="post" action="/servers/$n/console">$(Get-GsmCsrfFieldHtml)<label for="command">Commando</label>
 <input id="command" name="command" placeholder="say Hallo iedereen" required> <button data-busy="Versturen...">Versturen</button></form></section>
 <section><h2>Back-ups</h2><table class="cards"><thead><tr><th>Gemaakt</th><th>Soort</th><th>Grootte</th><th></th></tr></thead><tbody>$($brows -join '')</tbody></table></section>
 <section><h2>Recente logs</h2><table class="cards"><tbody>$($lrows -join '')</tbody></table><p><a href="/logs?server=$n">Alle logs van deze server</a></p></section>
+<section><h2>Onderhoud</h2>
+<p>$(Get-GsmButtonHtml -Action "/servers/$n/update" -Label 'Bijwerken naar de nieuwste versie' -Busy 'Back-up en bijwerken...' -ConfirmText "Server $name bijwerken? Eerst wordt een back-up gemaakt; als de server daarna niet start, wordt alles teruggezet.")
+$(Get-GsmButtonHtml -Action "/servers/$n/repair" -Label 'Container opnieuw aanmaken' -Busy 'Opnieuw aanmaken...' -ConfirmText "Container van $name opnieuw aanmaken? De wereld blijft behouden.")</p>
+<p class="hint">Bijwerken maakt eerst een back-up en zet alles terug als de server daarna niet start. Unturned downloadt de update via Steam; dat kan lang duren.
+Opnieuw aanmaken helpt als de container ontbreekt, of zet de versie vast van een server van voor deze functie.</p></section>
 <section><h2>Verwijderen</h2>
 <form method="post" action="/servers/$n/remove" onsubmit="return confirm('Server $(E $name) verwijderen?')">$(Get-GsmCsrfFieldHtml)
 <label><input type="checkbox" name="keepData" value="1" checked> Wereld-data behouden</label>
 <label><input type="checkbox" name="removeBackups" value="1"> Ook de back-ups verwijderen</label>
+<label><input type="checkbox" name="force" value="1"> Ook als de host niet meer bereikbaar is (container en data blijven dan op die host staan)</label>
 <p><button class="danger" data-busy="Verwijderen...">Server verwijderen</button></p></form></section>
 "@
-        Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title "Server $name" -Body $body)
+        Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title "Server $name" -Body $body -LiveUrl "/servers/$n/live")
+    }
+
+    # Only the parts of the server page that refresh by themselves (no backups list, no logs).
+    Add-PodeRoute -Method Get -Path '/servers/:name/live' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        try { $live = Get-GsmServerLiveHtml -Name $WebEvent.Parameters['name'] }
+        catch { Set-PodeResponseStatus -Code 404; return }
+        Write-PodeHtmlResponse -Value "<!doctype html><html><body>$($live.Status)$($live.JoinInfo)</body></html>"
     }
 
     # One route per action; each only calls the matching cmdlet.
@@ -253,6 +260,8 @@ $joinHtml
         stop   = @{ Ok = 'gestopt'; Run = { param($n) Stop-GameServer -Name $n -ErrorAction Stop } }
         save   = @{ Ok = 'opgeslagen'; Run = { param($n) Save-GameServer -Name $n } }
         backup = @{ Ok = 'geback-upt'; Run = { param($n) Backup-GameServer -Name $n | Out-Null } }
+        repair = @{ Ok = 'hersteld (container opnieuw aangemaakt)'; Run = { param($n) Repair-GameServer -Name $n -Confirm:$false | Out-Null } }
+        update = @{ Ok = 'bijgewerkt'; Run = { param($n) Update-GameServer -Name $n -Confirm:$false | Out-Null } }
     }
     foreach ($a in $actions.Keys) {
         Add-PodeRoute -Method Post -Path "/servers/:name/$a" -Authentication Login -ArgumentList $actions[$a] -ScriptBlock {
@@ -293,8 +302,9 @@ $joinHtml
         $name = $WebEvent.Parameters['name']
         $keep = "$($WebEvent.Data['keepData'])" -eq '1'
         $removeBackups = "$($WebEvent.Data['removeBackups'])" -eq '1'
+        $force = "$($WebEvent.Data['force'])" -eq '1'
         Invoke-GsmWebAction -Success "Server '$name' verwijderd." -ScriptBlock {
-            Remove-GameServer -Name $name -KeepData:$keep -RemoveBackups:$removeBackups -Confirm:$false
+            Remove-GameServer -Name $name -KeepData:$keep -RemoveBackups:$removeBackups -Force:$force -Confirm:$false
         } | Out-Null
         Move-PodeResponseUrl -Url '/'
     }

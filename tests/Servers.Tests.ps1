@@ -27,6 +27,8 @@ BeforeAll {
             elseif ($kind -eq 'StopContainer' -or $kind -eq 'StartContainer') { $fake.Calls.Add($kind) }
             else { throw 'unexpected host script' }
         }
+        # The newest Minecraft version, as Mojang's version manifest gives it.
+        Mock Invoke-RestMethod -ModuleName GameServerManager -MockWith { [pscustomobject]@{ latest = [pscustomobject]@{ release = '1.21.4'; snapshot = '25w01a' } } }
         Mock Invoke-GsmOnHost -ModuleName GameServerManager -MockWith {
             foreach ($h in $GsmHost) {
                 if ($ScriptBlock.ToString() -eq $script:HS.ContainerState.ToString()) {
@@ -63,6 +65,41 @@ Describe 'New-GameServer' {
         $spec.Environment.EULA | Should -Be 'TRUE'
         $spec.Environment.MEMORY | Should -Be '2G'
         $spec.Labels.'gsm.server' | Should -Be 'survival'
+    }
+
+    It 'fixes the newest Minecraft version, so a restart never upgrades the world' {
+        $s = New-GameServer -Name 'pinned' -Game 'minecraft-java' -HostName 'local' -NoStart
+        (Get-FakeSpec).Environment.VERSION | Should -Be '1.21.4'
+        $s.GameVersion | Should -Be '1.21.4'
+    }
+
+    It 'uses the requested Minecraft version without looking up the newest' {
+        New-GameServer -Name 'old' -Game 'minecraft-java' -HostName 'local' -GameVersion '1.20.1' -NoStart | Out-Null
+        (Get-FakeSpec).Environment.VERSION | Should -Be '1.20.1'
+        Should -Invoke Invoke-RestMethod -ModuleName GameServerManager -Times 0
+    }
+
+    It 'refuses to create a server when the newest version cannot be looked up' {
+        Mock Invoke-RestMethod -ModuleName GameServerManager -MockWith { throw 'no network' }
+        { New-GameServer -Name 'offline' -Game 'minecraft-java' -HostName 'local' } | Should -Throw '*-GameVersion*'
+        Get-FakeCall | Should -Not -Contain 'create'
+    }
+
+    It 'refuses an invalid version and a version for Unturned' {
+        { New-GameServer -Name 'badver' -Game 'minecraft-java' -HostName 'local' -GameVersion '1.2; rm' } | Should -Throw '*Ongeldige versie*'
+        { New-GameServer -Name 'utver' -Game 'unturned' -HostName 'local' -GameVersion '3.0' } | Should -Throw '*geen versie gekozen*'
+    }
+
+    It 'limits the container memory to the server memory plus overhead' {
+        New-GameServer -Name 'limited' -Game 'minecraft-java' -HostName 'local' -MemoryGB 4 -NoStart | Out-Null
+        (Get-FakeSpec).MemoryLimitGB | Should -Be 5
+    }
+
+    It 'does not refuse a start on a host whose resources cannot be read' {
+        # The fake host answers the parallel Resources call without output.
+        New-GameServer -Name 'unread' -Game 'minecraft-java' -HostName 'local' -NoStart | Out-Null
+        Start-GameServer -Name 'unread'
+        (Get-GameServer -Name 'unread').Status | Should -Be 'Running'
     }
 
     It 'does not create anything when RAM is insufficient and says why' {
@@ -108,6 +145,20 @@ Describe 'New-GameServer' {
         $calls = @(Get-FakeCall)
         $calls | Should -Contain 'config:Servers/Default/Server/Commands.dat|Password|Geheim123!'
         [array]::IndexOf($calls, 'config:Servers/Default/Server/Commands.dat|Password|Geheim123!') | Should -BeLessThan ([array]::IndexOf($calls, 'hostaction:local'))
+    }
+
+    It 'keeps only whether a password is set, never the password itself' {
+        $pw = ConvertTo-SecureString 'Geheim123!' -AsPlainText -Force
+        New-GameServer -Name 'ut2' -Game 'unturned' -HostName 'local' -Password $pw -NoStart | Out-Null
+        Get-Content (Join-Path $env:GSM_HOME 'servers/ut2.json') -Raw | Should -Not -Match 'Geheim123'
+        (Get-GameServerJoinInfo 'ut2').PasswordRequired | Should -BeTrue
+    }
+
+    It 'removes a plain-text password left by an older version from the server file' {
+        InModuleScope GameServerManager { Save-GsmServerRecord -Record ([ordered]@{ Name = 'legacy'; Game = 'unturned'; Host = 'local'; Container = 'gsm-legacy'; Ports = @(); Password = 'Oud-Geheim1' }) }
+        $rec = InModuleScope GameServerManager { Get-GsmServerRecord -Name 'legacy' }
+        $rec.PasswordSet | Should -BeTrue
+        Get-Content (Join-Path $env:GSM_HOME 'servers/legacy.json') -Raw | Should -Not -Match 'Oud-Geheim1'
     }
 
     It 'fills in {ServerName} in profile values' {
@@ -160,6 +211,39 @@ Describe 'Start/Stop/Remove-GameServer' {
 
     It 'throws for an unknown server' {
         { Start-GameServer -Name 'ghost' } | Should -Throw '*Onbekende server*'
+    }
+
+    It 'refuses to start a server when the host has too little free RAM' {
+        Set-FakeHost
+        Mock Invoke-GsmOnHost -ModuleName GameServerManager -ParameterFilter { $ScriptBlock.ToString() -eq $script:HS.Resources.ToString() } -MockWith {
+            [pscustomobject]@{ Host = 'local'; Success = $true; Output = [pscustomobject]@{ FreeMemoryGB = 1; CpuCores = 4; FreeDiskGB = 100 }; Error = $null }
+        }
+        Start-GameServer -Name 'alpha' -ErrorVariable err -ErrorAction SilentlyContinue
+        "$err" | Should -BeLike '*Onvoldoende RAM*1 GB vrij, 2 GB nodig*'
+        (Get-GameServer -Name 'alpha').Status | Should -Be 'Stopped'
+    }
+
+    It 'records the stop before stopping, so the monitor never sees a crash' {
+        Set-FakeHost
+        Start-GameServer -Name 'alpha'
+        $script:desiredWhileStopping = $null
+        Mock Invoke-GsmOnHost -ModuleName GameServerManager -ParameterFilter { $ScriptBlock.ToString() -eq $script:HS.StopContainer.ToString() } -MockWith {
+            $script:desiredWhileStopping = (Get-Content (Join-Path $env:GSM_HOME 'servers/alpha.json') -Raw | ConvertFrom-Json).DesiredState
+            [pscustomobject]@{ Host = 'local'; Success = $true; Output = $null; Error = $null }
+        }
+        Stop-GameServer -Name 'alpha'
+        $script:desiredWhileStopping | Should -Be 'Stopped'
+    }
+
+    It 'refuses to remove a server on an unreachable host, unless -Force' {
+        Add-GsmHost -Name 'gone' -Address '10.9.9.9' -Transport SSH | Out-Null
+        InModuleScope GameServerManager { Save-GsmServerRecord -Record ([ordered]@{ Name = 'lost'; Game = 'minecraft-java'; Host = 'gone'; Container = 'gsm-lost'; Volume = 'gsm-lost-data'; Ports = @() }) }
+        Mock Invoke-GsmOnSingleHost -ModuleName GameServerManager -MockWith { throw "Host 'gone': timeout" }
+        { Remove-GameServer -Name 'lost' -Confirm:$false } | Should -Throw '*-Force*'
+        Remove-GameServer -Name 'lost' -Force -Confirm:$false -WarningAction SilentlyContinue
+        InModuleScope GameServerManager { Get-GsmServerRecord -Name 'lost' } | Should -BeNullOrEmpty
+        @(Get-GsmLog -Server 'lost' -Level WARNING | Where-Object result -eq 'Forced') | Should -HaveCount 1
+        Remove-GsmHost -Name 'gone' -Confirm:$false
     }
 
     It 'remove keeps data with -KeepData and deletes the record' {
@@ -257,7 +341,8 @@ Describe 'Get-GameServerJoinInfo' {
         $j.Addresses | Should -Be '192.168.1.50:27015'
         $j.ServerCode | Should -Be '90297633548510233'
         $j.LoginTokenSet | Should -BeFalse
-        ($j.Notes -join ' ') | Should -Match 'alleen spelers in hetzelfde netwerk'
+        ($j.Notes.Message -join ' ') | Should -Match 'alleen spelers in hetzelfde netwerk'
+        ($j.Notes | Where-Object Help -eq 'gslt').Level | Should -Be 'warning'
     }
 
     It 'reports an invalid token when Steam refuses it' {
@@ -267,12 +352,68 @@ Describe 'Get-GameServerJoinInfo' {
         $script:FakeHost.TokenError = 'GSLT) is invalid'
         $j = Get-GameServerJoinInfo 'ut1'
         $j.LoginTokenValid | Should -BeFalse
-        ($j.Notes -join ' ') | Should -Match 'ongeldig'
+        ($j.Notes.Message -join ' ') | Should -Match 'ongeldig'
+        @($j.Notes | Where-Object Level -eq 'error') | Should -HaveCount 1
     }
 
     It 'tells Minecraft players to use port forwarding or a VPN' {
         $j = New-GameServer -Name 'mc' -Game 'minecraft-java' -HostName 'local' | Get-GameServerJoinInfo
         $j.ServerCode | Should -BeNullOrEmpty
-        ($j.Notes -join ' ') | Should -Match 'port forwarding van TCP 25566'
+        ($j.Notes.Message -join ' ') | Should -Match 'port forwarding van TCP 25566'
+    }
+}
+
+Describe 'Repair-GameServer' {
+    BeforeEach {
+        Get-ChildItem (Join-Path $env:GSM_HOME 'servers') -Filter *.json -ErrorAction SilentlyContinue | Remove-Item
+        Set-FakeHost
+    }
+
+    It 'creates the container again with the same version and keeps the data' {
+        New-GameServer -Name 'mc' -Game 'minecraft-java' -HostName 'local' -GameVersion '1.20.1' | Out-Null
+        $script:FakeHost.Calls.Clear()
+        Repair-GameServer -Name 'mc' -Confirm:$false | Out-Null
+        Get-FakeCall | Should -Contain 'remove:False'
+        Get-FakeCall | Should -Contain 'create'
+        (Get-FakeSpec).Environment.VERSION | Should -Be '1.20.1'
+    }
+
+    It 'asks for a version when an old server has none and it cannot be read from the log' {
+        InModuleScope GameServerManager { Save-GsmServerRecord -Record ([ordered]@{ Name = 'oldmc'; Game = 'minecraft-java'; Host = 'local'; Container = 'gsm-oldmc'; Volume = 'gsm-oldmc-data'; Ports = @(); MemoryGB = 2; DesiredState = 'Stopped' }) }
+        { Repair-GameServer -Name 'oldmc' -Confirm:$false } | Should -Throw '*-GameVersion*'
+        Repair-GameServer -Name 'oldmc' -GameVersion '1.19.4' -Confirm:$false | Out-Null
+        (Get-FakeSpec).Environment.VERSION | Should -Be '1.19.4'
+        (InModuleScope GameServerManager { Get-GsmServerRecord -Name 'oldmc' }).GameVersion | Should -Be '1.19.4'
+    }
+}
+
+Describe 'Update-GameServer' {
+    BeforeEach {
+        Get-ChildItem (Join-Path $env:GSM_HOME 'servers') -Filter *.json -ErrorAction SilentlyContinue | Remove-Item
+        Set-FakeHost
+        Mock Backup-GameServer -ModuleName GameServerManager -MockWith { [pscustomobject]@{ Name = 'mc-20260101-000000-pre-update.tar.gz' } }
+        Mock Restore-GameServer -ModuleName GameServerManager -MockWith { }
+        New-GameServer -Name 'mc' -Game 'minecraft-java' -HostName 'local' -GameVersion '1.20.1' | Out-Null
+    }
+
+    It 'makes a backup, then runs the newest version' {
+        Mock Wait-GsmServerHealthy -ModuleName GameServerManager -MockWith { $true }
+        (Update-GameServer -Name 'mc' -Confirm:$false).GameVersion | Should -Be '1.21.4'
+        Should -Invoke Backup-GameServer -ModuleName GameServerManager -Times 1 -ParameterFilter { $Label -eq 'pre-update' }
+        (Get-FakeSpec).Environment.VERSION | Should -Be '1.21.4'
+        Should -Invoke Restore-GameServer -ModuleName GameServerManager -Times 0
+    }
+
+    It 'goes back to the old version and the backup when the new version does not start' {
+        Mock Wait-GsmServerHealthy -ModuleName GameServerManager -MockWith { $false }
+        { Update-GameServer -Name 'mc' -Version '1.21.4' -Confirm:$false } | Should -Throw '*Teruggezet naar versie 1.20.1*'
+        (Get-FakeSpec).Environment.VERSION | Should -Be '1.20.1'
+        (InModuleScope GameServerManager { Get-GsmServerRecord -Name 'mc' }).GameVersion | Should -Be '1.20.1'
+        Should -Invoke Restore-GameServer -ModuleName GameServerManager -Times 1 -ParameterFilter { $Backup -eq 'mc-20260101-000000-pre-update.tar.gz' }
+    }
+
+    It 'does nothing when the server already runs that version' {
+        Update-GameServer -Name 'mc' -Version '1.20.1' -Confirm:$false | Out-Null
+        Should -Invoke Backup-GameServer -ModuleName GameServerManager -Times 0
     }
 }
