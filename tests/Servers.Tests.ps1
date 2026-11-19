@@ -171,6 +171,19 @@ Describe 'New-GameServer' {
         Should -Invoke Invoke-GsmOnSingleHost -ModuleName GameServerManager -Times 0
     }
 
+    It 'queues the whitelist of a new Minecraft server for when it is ready' {
+        New-GameServer -Name 'friends' -Game 'minecraft-java' -HostName 'local' -Whitelist 'Steve', 'Alex' -NoStart | Out-Null
+        (InModuleScope GameServerManager { Get-GsmServerRecord -Name 'friends' }).PendingCommands |
+            Should -Be @('whitelist add Steve', 'whitelist add Alex', 'whitelist on')
+    }
+
+    It 'points Minecraft users from a password to the whitelist, and refuses a whitelist for Unturned' {
+        $pw = ConvertTo-SecureString 'abc' -AsPlainText -Force
+        { New-GameServer -Name 'mcpw2' -Game 'minecraft-java' -HostName 'local' -Password $pw } | Should -Throw '*-Whitelist*'
+        { New-GameServer -Name 'utwl' -Game 'unturned' -HostName 'local' -Whitelist 'Steve' } | Should -Throw '*geen whitelist*-Password*'
+        { New-GameServer -Name 'badwl' -Game 'minecraft-java' -HostName 'local' -Whitelist 'no spaces allowed' } | Should -Throw '*Ongeldige spelersnaam*'
+    }
+
     It 'refuses a password with spaces' {
         $pw = ConvertTo-SecureString 'met spatie' -AsPlainText -Force
         { New-GameServer -Name 'ut3' -Game 'unturned' -HostName 'local' -Password $pw } | Should -Throw '*Ongeldig wachtwoord*'

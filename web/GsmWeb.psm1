@@ -168,6 +168,43 @@ function Get-GsmServerLiveHtml {
     }
 }
 
+function Get-GsmWhitelistHtml {
+    <#
+    .SYNOPSIS
+        The whitelist section of a server page: on/off, the players (each with a remove button),
+        changes still waiting for the server, and a form to add players.
+    #>
+    param([Parameter(Mandatory)][string]$Name)
+    $n = [uri]::EscapeDataString($Name)
+    try { $wl = Get-GameServerWhitelist -Name $Name }
+    catch { return "<section id=`"whitelist`"><h2>Whitelist</h2><div class=`"flash error`">$(E $_.Exception.Message)</div></section>" }
+    $state = if ($wl.Enabled) {
+        '<span class="badge ok">Aan</span> alleen spelers op de lijst kunnen verbinden ' +
+        (Get-GsmButtonHtml -Action "/servers/$n/whitelist/off" -Label 'Uitzetten' -Busy 'Uitzetten...' -ConfirmText 'Whitelist uitzetten? Dan kan iedereen met het adres verbinden.')
+    }
+    else {
+        '<span class="badge warn">Uit</span> iedereen met het adres kan verbinden ' +
+        (Get-GsmButtonHtml -Action "/servers/$n/whitelist/on" -Label 'Aanzetten' -Class 'primary' -Busy 'Aanzetten...')
+    }
+    $rows = foreach ($p in $wl.Players) {
+        "<tr><td data-label=`"Speler`">$(E $p)</td><td>$(Get-GsmButtonHtml -Action "/servers/$n/whitelist/remove?player=$([uri]::EscapeDataString($p))" -Label 'Verwijderen' -Class 'danger' -Busy 'Verwijderen...')</td></tr>"
+    }
+    if (-not $rows) { $rows = '<tr><td colspan="2" class="muted">Nog niemand op de whitelist.</td></tr>' }
+    $pending = if ($wl.Pending) {
+        "<div class=`"flash warn`">Wacht tot de server draait: $((@($wl.Pending) | ForEach-Object { "<code>$(E $_)</code>" }) -join ' ')</div>"
+    } else { '' }
+    @"
+<section id="whitelist"><h2>Whitelist</h2>
+<p>$state</p>$pending
+<table class="cards"><tbody>$($rows -join '')</tbody></table>
+<form method="post" action="/servers/$n/whitelist/add">$(Get-GsmCsrfFieldHtml)<label for="player">Speler toevoegen</label>
+<input id="player" name="player" required pattern="[A-Za-z0-9_]{3,16}" placeholder="Minecraft-naam" autocomplete="off" spellcheck="false">
+<button class="primary" data-busy="Toevoegen...">Toevoegen</button>
+<div class="hint">De Minecraft-naam van de speler (3-16 letters, cijfers of _). Draait de server niet, dan gebeurt het zodra hij draait.</div></form>
+</section>
+"@
+}
+
 function ConvertTo-GsmPage {
     param([Parameter(Mandatory)][string]$Title, [string]$Body = '', [string]$Active = '', [string]$LiveUrl = '')
     $user = if ($WebEvent.Auth -and $WebEvent.Auth.User) { $WebEvent.Auth.User.Name } else { $null }

@@ -125,6 +125,35 @@ Check 'other users not locked' ((Get-GsmWebLoginLockout -UserName other) -eq 0) 
 $null = Get-GsmWebSecret
 if (-not $IsWindows) { Check 'web secret 600' ([int](Get-Item (Join-Path $root 'web-secret.txt')).UnixFileMode -eq 384) '' }
 
+"--- whitelist (Minecraft's alternative to a join password)"
+$w = 'fakewl'
+try { New-GameServer -Name $w -Game fakegame -HostName local -GameVersion 1.0 -Password (ConvertTo-SecureString 'x' -AsPlainText -Force) | Out-Null; Check 'password refused, points to whitelist' $false 'no error' }
+catch { Check 'password refused, points to whitelist' ($_.Exception.Message -like '*-Whitelist*') $_.Exception.Message }
+New-GameServer -Name $w -Game fakegame -HostName local -GameVersion 1.0 -Whitelist Steve, Alex | Out-Null
+$l = Get-GameServerWhitelist $w
+Check 'whitelist queued until the server is ready' ($l.Pending.Count -eq 3 -and -not $l.Enabled) "pending=$($l.Pending.Count) enabled=$($l.Enabled)"
+WaitHealthy $w | Out-Null
+$round = Invoke-GsmScheduledTask
+$l = Get-GameServerWhitelist $w
+Check 'scheduler applied it: on, Steve and Alex' ($l.Enabled -and ($l.Players -join ',') -eq 'Alex,Steve' -and $l.Pending.Count -eq 0) "enabled=$($l.Enabled) players=$($l.Players -join ',') pending=$($l.Pending.Count) cmds=$($round.Commands)"
+Check 'add while running is applied at once' ((Add-GameServerWhitelistPlayer $w -Player Bob).State -eq 'Applied' -and (Get-GameServerWhitelist $w).Players -contains 'Bob') ''
+try { Add-GameServerWhitelistPlayer $w -Player ghost | Out-Null; Check 'unknown player gives an error' $false 'no error' }
+catch { Check 'unknown player gives an error' ($_.Exception.Message -like '*does not exist*') $_.Exception.Message }
+try { Add-GameServerWhitelistPlayer $w -Player 'a b' | Out-Null; Check 'invalid name refused' $false 'no error' }
+catch { Check 'invalid name refused' ($_.Exception.Message -like '*Ongeldige spelersnaam*') $_.Exception.Message }
+Remove-GameServerWhitelistPlayer $w -Player Steve | Out-Null
+Check 'remove works' (-not ((Get-GameServerWhitelist $w).Players -contains 'Steve')) ''
+Stop-GameServer $w
+Check 'add while stopped is queued' ((Add-GameServerWhitelistPlayer $w -Player Carl).State -eq 'Queued') ''
+$l = Get-GameServerWhitelist $w
+Check 'list readable while stopped' (($l.Players -join ',') -eq 'Alex,Bob' -and $l.Enabled) "players=$($l.Players -join ',') enabled=$($l.Enabled)"
+Start-GameServer $w; WaitHealthy $w | Out-Null
+Invoke-GsmScheduledTask | Out-Null
+Check 'queued add applied after start, list kept over restart' (((Get-GameServerWhitelist $w).Players -join ',') -eq 'Alex,Bob,Carl') ((Get-GameServerWhitelist $w).Players -join ',')
+Disable-GameServerWhitelist $w | Out-Null
+Check 'whitelist off' (-not (Get-GameServerWhitelist $w).Enabled) ''
+Remove-GameServer $w -RemoveBackups -Confirm:$false
+
 "--- cleanup"
 Remove-GameServer $n -RemoveBackups -Confirm:$false
 Remove-Item $env:GSM_HOME -Recurse -Force

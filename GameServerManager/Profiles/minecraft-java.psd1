@@ -19,8 +19,25 @@
     # Heap size passed to the JVM, filled with the server's memory in GB.
     MemoryEnv    = @{ Name = 'MEMORY'; Format = '{0}G' }
 
-    # Minecraft has no join password (use a whitelist instead).
+    # Minecraft has no join password: the whitelist below decides who may join.
     PasswordEnv  = $null
+
+    # Whitelist, managed with console commands while the server runs (the game keeps the list in
+    # whitelist.json and the on/off switch in server.properties, both kept across restarts).
+    # Deliberately NOT the image's WHITELIST/ENABLE_WHITELIST variables: those switch the list on
+    # and merge their names back on every start, so a player removed in the game would return.
+    Whitelist    = @{
+        File          = 'whitelist.json'          # JSON array of { uuid, name }
+        StateFile     = 'server.properties'
+        StatePattern  = '(?m)^white-list=(true|false)'
+        PlayerPattern = '^[A-Za-z0-9_]{3,16}$'    # Minecraft player names
+        Add           = 'whitelist add {0}'
+        Remove        = 'whitelist remove {0}'
+        On            = 'whitelist on'
+        Off           = 'whitelist off'
+        # Answers that mean the command did not work (e.g. a name Mojang does not know).
+        ErrorPattern  = 'does not exist|Unknown or incomplete command|Incorrect argument'
+    }
 
     # Container memory limit = the server's MemoryGB (Java heap) + this, for the JVM itself.
     MemoryOverheadGB = 1

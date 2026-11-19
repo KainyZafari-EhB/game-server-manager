@@ -34,6 +34,16 @@ function Test-GsmGameProfile {
         }
         else { $problems.Add("Version: Method moet 'Env' of 'FlagFile' zijn") }
     }
+    if ($GameProfile['Whitelist']) {
+        foreach ($k in 'File', 'PlayerPattern', 'Add', 'Remove', 'On', 'Off') {
+            if (-not $GameProfile.Whitelist[$k]) { $problems.Add("Whitelist mist '$k'") }
+        }
+        foreach ($k in 'File', 'StateFile') {
+            $f = $GameProfile.Whitelist[$k]
+            if ($f -and ($f -notmatch '^[A-Za-z0-9._][A-Za-z0-9._/-]*$' -or $f -match '\.\.')) { $problems.Add("Whitelist: ongeldig pad '$f'") }
+        }
+        if (-not $GameProfile['Console']) { $problems.Add('Whitelist heeft een Console nodig') }
+    }
     if ($GameProfile['MinResources']) {
         foreach ($r in 'MemoryGB', 'CpuCores', 'DiskGB') {
             if (-not $GameProfile.MinResources.ContainsKey($r)) { $problems.Add("MinResources mist '$r'") }

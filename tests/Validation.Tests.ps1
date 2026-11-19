@@ -146,6 +146,10 @@ Describe 'Game profile versions' {
             (Test-GsmGameProfile -GameProfile ($base + @{ Version = @{ Method = 'FlagFile'; Path = '.gsm-update' } })).Count | Should -Be 0
             (Test-GsmGameProfile -GameProfile ($base + @{ Version = @{ Method = 'Magic' } })) -join ' ' | Should -Match 'Method'
             (Test-GsmGameProfile -GameProfile ($base + @{ Version = @{ Method = 'FlagFile'; Path = '../x' } })) -join ' ' | Should -Match 'ongeldig pad'
+            $wl = @{ File = 'whitelist.json'; PlayerPattern = '^[a-z]+$'; Add = 'a {0}'; Remove = 'r {0}'; On = 'on'; Off = 'off' }
+            (Test-GsmGameProfile -GameProfile ($base + @{ Whitelist = $wl; Console = @{ Method = 'Exec'; Command = @('x') } })).Count | Should -Be 0
+            (Test-GsmGameProfile -GameProfile ($base + @{ Whitelist = $wl })) -join ' ' | Should -Match 'Console'
+            (Test-GsmGameProfile -GameProfile ($base + @{ Whitelist = @{ File = '../etc/passwd' }; Console = @{ Method = 'Exec' } })) -join ' ' | Should -Match 'ongeldig pad'
         }
     }
     It 'builds the container with the fixed version and a memory limit' {

@@ -19,6 +19,9 @@ $script:ServerRecordDefaults = [ordered]@{
     LoginTokenSet     = $false
     PasswordSet       = $false
     GameVersion       = $null
+    # Console commands to send once the server is ready (e.g. whitelist changes made while it
+    # was stopped). Applied by the scheduler: Invoke-GsmPendingCommand.
+    PendingCommands   = @()
 }
 
 function Get-GsmServerRecord {

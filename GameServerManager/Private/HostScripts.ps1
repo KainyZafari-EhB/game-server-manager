@@ -70,7 +70,12 @@ $script:HostScript.UsedPorts = {
 $script:HostScript.CreateContainer = {
     param($Spec)
     $pull = & docker pull $Spec.Image 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "docker pull $($Spec.Image) mislukt: $($pull | Out-String)" }
+    if ($LASTEXITCODE -ne 0) {
+        # No internet or a Docker Hub rate limit: an image that is already here is good enough.
+        & docker image inspect $Spec.Image *> $null
+        if ($LASTEXITCODE -ne 0) { throw "docker pull $($Spec.Image) mislukt: $($pull | Out-String)" }
+        Write-Warning "docker pull $($Spec.Image) mislukt; de image die al op de host staat wordt gebruikt."
+    }
 
     $a = @('create', '--name', $Spec.ContainerName, '--restart', 'no',
         '-v', ($Spec.Volume + ':' + $Spec.DataPath))
@@ -304,4 +309,29 @@ $script:HostScript.TouchFile = {
     param([string]$Volume, [string]$Path, [string]$HelperImage)
     $out = & docker run --rm -v ($Volume + ':/data') -e ('P=' + $Path) $HelperImage sh -c 'set -f; touch /data/$P && chmod 666 /data/$P' 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Bestand in de data aanmaken mislukt: $(($out | Out-String).Trim())" }
+}
+
+# Reads small files from the data volume (read-only). Returns a hashtable path -> content
+# ($null when the file does not exist), e.g. the whitelist, also while the server is stopped.
+$script:HostScript.ReadDataFile = {
+    param([string]$Volume, [string[]]$Paths, [string]$HelperImage)
+    $sh = 'set -f; for p in $PATHS; do echo "==GSM-FILE== $p"; if [ -f /data/$p ]; then cat /data/$p; echo; else echo ==GSM-MISSING==; fi; done'
+    $out = & docker run --rm -v ($Volume + ':/data:ro') -e ('PATHS=' + ($Paths -join ' ')) $HelperImage sh -c $sh 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Bestanden lezen mislukt: $(($out | Out-String).Trim())" }
+    $result = @{}
+    $current = $null
+    $lines = New-Object System.Collections.Generic.List[string]
+    foreach ($line in @($out) + '==GSM-FILE== ') {
+        $text = "$line"
+        if ($text.StartsWith('==GSM-FILE== ')) {
+            if ($current) {
+                if ($lines.Count -eq 1 -and $lines[0] -eq '==GSM-MISSING==') { $result[$current] = $null }
+                else { $result[$current] = ($lines -join "`n").Trim() }
+            }
+            $current = $text.Substring(13)
+            $lines.Clear()
+        }
+        else { $lines.Add($text) }
+    }
+    $result
 }

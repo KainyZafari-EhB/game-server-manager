@@ -65,6 +65,22 @@ zonder port forwarding, maar alleen als de server een **Steam login token (GSLT)
 kunnen alleen spelers in hetzelfde netwerk verbinden. Iedere gebruiker maakt zijn eigen token:
 zie [docs/unturned-gslt.md](docs/unturned-gslt.md).
 
+Minecraft heeft geen serverwachtwoord; wie mag verbinden, regel je met de **whitelist**:
+
+```powershell
+New-GameServer -Name survival -Game minecraft-java -HostName local -Whitelist Steve, Alex   # whitelist meteen aan
+Get-GameServerWhitelist survival                    # aan/uit, spelers, en wat nog wacht op de server
+Add-GameServerWhitelistPlayer survival -Player Bob  # Minecraft kent de naam niet? Dan een duidelijke fout
+Remove-GameServerWhitelistPlayer survival -Player Steve
+Enable-GameServerWhitelist survival                 # of Disable-GameServerWhitelist
+```
+
+De wijzigingen gaan als consolecommando's naar de server (`whitelist add/remove/on/off`), zodat Minecraft ze
+zelf bewaart (`whitelist.json`, `white-list` in `server.properties`) en ze een herstart overleven. Draait de server
+niet, dan wachten ze in het serverbestand (`PendingCommands`) en verstuurt de scheduler ze zodra hij klaar is.
+De omgevingsvariabelen `WHITELIST`/`ENABLE_WHITELIST` van de image worden bewust niet gebruikt: die zetten de
+whitelist bij elke start weer aan en voegen hun namen opnieuw toe, waardoor een verwijderde speler terugkomt.
+
 Minecraft heeft geen Server Code: spelers verbinden met `IP:poort`. Over het internet kan dat met
 port forwarding van de TCP-poort, of via een VPN zoals Tailscale.
 
@@ -80,7 +96,7 @@ Get-GsmReport
 ```
 
 De webinterface toont alleen wat de cmdlets teruggeven: servers met status (fouten in rood), installeren,
-starten/stoppen, console, back-ups en restore, verwijderen, hosts met vrije resources, logs met filter
+starten/stoppen, console, back-ups en restore, whitelist, bijwerken en herstellen, verwijderen, hosts met vrije resources, logs met filter
 en de rapporten. Elke actie komt in de audit trail met de aangemelde gebruiker. Wachtwoorden worden
 als PBKDF2-hash in `users.json` bewaard; formulieren zijn beschermd met een CSRF-token. Na 5 mislukte
 aanmeldingen wordt die gebruikersnaam 15 minuten geblokkeerd (`Web.LoginMaxAttempts`, `Web.LoginLockoutMinutes`).
@@ -147,6 +163,8 @@ Ontwerpkeuzes:
   webinterface, de scheduler en een PowerShell-venster werken tegelijk, en elk leest de laatste versie, past alleen
   zijn eigen velden aan en schrijft ze terug. Zo kan de monitor een stop van de gebruiker niet ongedaan maken.
 - **Eén containerdefinitie** (`New-GsmContainerSpec`) voor aanmaken, herstellen en bijwerken.
+- **Image al aanwezig = goed genoeg:** mislukt `docker pull` (geen internet, of de limiet van Docker Hub), dan
+  gebruikt het aanmaken de image die al op de host staat, met een waarschuwing.
 - **Back-ups via een helpercontainer** (`alpine`, tar) in een Docker-volume: werkt hetzelfde op Windows- en Linux-hosts.
   Bij Minecraft worden saves gepauzeerd tijdens de back-up (`save-off` / `save-all flush` / `save-on`).
 - **Pure beslislogica** (poorten, resources, monitorbeslissing, retentie, planning) staat los van Docker-aanroepen,
@@ -163,13 +181,13 @@ Ontwerpkeuzes:
                                    # host via SSH (een container met eigen Docker, sshd en pwsh)
 ./Invoke-Tests.ps1 -CodeCoverage
 ./tests/Integration/Invoke-LifecycleCheck.ps1   # snelle controle met echte Docker en een testgame (alpine):
-                                                # stop/monitor, crash, update + rollback, herstel, restore, blokkering
+                                                # stop/monitor, crash, update + rollback, herstel, restore, blokkering, whitelist
 ```
 
 ## Status
 
 Alle onderdelen uit het projectvoorstel zijn gebouwd en getest:
-176 unit tests en 13 integratietests met echte Docker (lokaal, en een tweede host via SSH).
+189 unit tests en 13 integratietests met echte Docker (lokaal, en een tweede host via SSH).
 
 Met echte servers getest:
 - Minecraft: installeren, klaar-regel, console, autosave, back-up en restore, crash met automatische
@@ -184,8 +202,10 @@ Met echte servers getest:
 - Met een testgame in een echte container: een stop terwijl de monitor in een ander proces draait (geen herstart),
   `shutdown` via de console, crash en herstel, vaste versie en geheugenlimiet, update met back-up en rollback,
   herstellen van een ontbrekende container (wereld behouden, versie uit de log), RAM-controle bij het starten,
-  rollback van een mislukte restore, verwijderen met `-Force`, blokkering na mislukte aanmeldingen, en de
-  webinterface over HTTPS (Secure/HttpOnly-cookie, live-onderdelen, herstellen via de knop)
+  rollback van een mislukte restore, verwijderen met `-Force`, blokkering na mislukte aanmeldingen, de
+  whitelist (in de wachtrij tot de server klaar is, onbekende speler, lijst leesbaar terwijl de server gestopt is,
+  behouden na een herstart), en de webinterface over HTTPS (Secure/HttpOnly-cookie, live-onderdelen,
+  herstellen via de knop, whitelist beheren)
 
 Niet getest: een Windows-host via WinRM, en een echte Unturned-speler die verbindt (met een geldige
 token en de Server Code); dat vraagt een Unturned-client en een eigen token.

@@ -17,6 +17,9 @@
         'New-GameServer', 'Get-GameServer', 'Start-GameServer', 'Stop-GameServer', 'Remove-GameServer',
         'Test-GameServerHealth', 'Set-GameServerLoginToken', 'Get-GameServerJoinInfo', 'Send-GameServerCommand', 'Save-GameServer'
         'Repair-GameServer', 'Update-GameServer'
+        # Whitelist
+        'Get-GameServerWhitelist', 'Add-GameServerWhitelistPlayer', 'Remove-GameServerWhitelistPlayer',
+        'Enable-GameServerWhitelist', 'Disable-GameServerWhitelist'
         # Backups
         'Backup-GameServer', 'Get-GameServerBackup', 'Restore-GameServer'
         # Monitoring

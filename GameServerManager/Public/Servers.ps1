@@ -9,6 +9,10 @@ function New-GameServer {
     .PARAMETER Port
         Optional host ports per profile port name, e.g. @{ game = 25570 }.
         Ports you leave out get the profile default or the next free port.
+    .PARAMETER Whitelist
+        Minecraft: players who may join. The whitelist is switched on and these players are
+        added as soon as the server is ready (the scheduler or web interface does that).
+        Minecraft has no join password; this is how you keep strangers out.
     .PARAMETER GameVersion
         Minecraft: the game version, e.g. 1.21.4. Default: the newest release. The server keeps
         this version (also after a crash and restart) until Update-GameServer.
@@ -22,6 +26,7 @@ function New-GameServer {
         [Parameter(Mandatory)][string]$HostName,
         [hashtable]$Port = @{},
         [securestring]$Password,
+        [string[]]$Whitelist,
         # Steam Game Server Login Token (Unturned): needed to join over the Internet. See docs/unturned-gslt.md
         [securestring]$LoginToken,
         [ValidateRange(1, 256)][int]$MemoryGB,
@@ -51,7 +56,7 @@ function New-GameServer {
             throw "Ongeldig wachtwoord: gebruik 1-64 tekens zonder spaties of aanhalingstekens."
         }
         if (-not $hasPasswordFile -and -not $hasPasswordEnv) {
-            throw "Game '$Game' ondersteunt geen serverwachtwoord (Minecraft: gebruik een whitelist)."
+            throw "Game '$Game' ondersteunt geen serverwachtwoord: gebruik -Whitelist met de spelers die mogen verbinden."
         }
     }
     $plainToken = $null
@@ -63,6 +68,15 @@ function New-GameServer {
         if (-not (Test-GsmLoginTokenValue $plainToken)) {
             throw 'Ongeldige login token: verwacht 16-64 letters en cijfers (kopieer de token van steamcommunity.com/dev/managegameservers).'
         }
+    }
+    $pending = @()
+    if ($Whitelist) {
+        if (-not ($gameProfile.PSObject.Properties['Whitelist'] -and $gameProfile.Whitelist)) {
+            throw "Game '$Game' heeft geen whitelist$(if ($hasPasswordFile -or $hasPasswordEnv) { ': gebruik -Password' })."
+        }
+        Test-GsmWhitelistPlayer -GameProfile $gameProfile -Player $Whitelist
+        # Sent once the server is ready (it cannot take commands before its first start).
+        $pending = @($Whitelist | ForEach-Object { $gameProfile.Whitelist['Add'] -f $_ }) + $gameProfile.Whitelist['On']
     }
     $gsmHost = Get-GsmHost -Name $HostName
     $settings = Get-GsmSetting
@@ -133,6 +147,7 @@ function New-GameServer {
             GameVersion     = $version
             # Only whether a password is set; the password itself stays in the game's config.
             PasswordSet     = [bool]$plainPassword
+            PendingCommands = @($pending)
             AutosaveMinutes = $AutosaveMinutes
             Backup          = [ordered]@{ IntervalMinutes = $BackupIntervalMinutes; Retention = $BackupRetention }
             DesiredState    = 'Stopped'

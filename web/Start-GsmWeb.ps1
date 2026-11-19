@@ -128,7 +128,8 @@ Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
             $tok = if ($_.LoginTokenFile) { '1' } else { '0' }
             $port = @($_.Ports)[0]
             $ver = if ($_.PSObject.Properties['Version'] -and $_.Version -and $_.Version.Method -eq 'Env') { '1' } else { '0' }
-            "<option value=`"$(E $_.Id)`" data-password=`"$pw`" data-token=`"$tok`" data-version=`"$ver`" data-port=`"$(E $port.DefaultHostPort)/$(E $port.Protocol)`">$(E $_.DisplayName)</option>"
+            $wl = if ($_.PSObject.Properties['Whitelist'] -and $_.Whitelist) { '1' } else { '0' }
+            "<option value=`"$(E $_.Id)`" data-password=`"$pw`" data-token=`"$tok`" data-version=`"$ver`" data-whitelist=`"$wl`" data-port=`"$(E $port.DefaultHostPort)/$(E $port.Protocol)`">$(E $_.DisplayName)</option>"
         }) -join ''
         $hosts = (Get-GsmHost | ForEach-Object { "<option value=`"$(E $_.Name)`">$(E $_.Name) ($(E $_.Address))</option>" }) -join ''
         $body = @"
@@ -145,6 +146,8 @@ Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
 <div class="hint" id="portHint"></div></div>
 <div id="passwordField"><label for="password">Wachtwoord (optioneel)</label><input id="password" name="password" type="password" autocomplete="new-password">
 <div class="hint">Spelers hebben dit nodig om te verbinden.</div></div>
+<div id="whitelistField"><label for="whitelist">Whitelist (optioneel)</label><input id="whitelist" name="whitelist" placeholder="Steve, Alex" autocomplete="off" spellcheck="false">
+<div class="hint">Minecraft-namen van de spelers die mogen verbinden, gescheiden door komma's. Zo komt niemand anders binnen (Minecraft heeft geen serverwachtwoord).</div></div>
 <div id="tokenField"><label for="loginToken">Steam login token (GSLT)</label><input id="loginToken" name="loginToken" type="password" autocomplete="off" spellcheck="false">
 <div class="hint">Nodig om over het internet te spelen. <a href="https://steamcommunity.com/dev/managegameservers" target="_blank" rel="noopener">Maak er een</a> met App ID <b>304930</b> &middot; <a href="/help/gslt">Uitleg</a></div></div>
 <div><label for="autosave">Autosave (minuten, 0 = uit)</label><input id="autosave" name="autosave" type="number" min="0" value="15"></div>
@@ -166,6 +169,9 @@ function updateGame() {
   const tok = o.dataset.token === '1';
   document.getElementById('tokenField').style.display = tok ? '' : 'none';
   if (!tok) document.getElementById('loginToken').value = '';
+  const wl = o.dataset.whitelist === '1';
+  document.getElementById('whitelistField').style.display = wl ? '' : 'none';
+  if (!wl) document.getElementById('whitelist').value = '';
   const ver = o.dataset.version === '1';
   document.getElementById('versionField').style.display = ver ? '' : 'none';
   if (!ver) document.getElementById('gameVersion').value = '';
@@ -187,6 +193,8 @@ game.addEventListener('change', updateGame); updateGame();
         }
         if ("$($d['memory'])") { $params.MemoryGB = [int]$d['memory'] }
         if ("$($d['gameVersion'])".Trim()) { $params.GameVersion = "$($d['gameVersion'])".Trim() }
+        $players = @("$($d['whitelist'])" -split '[\s,;]+' | Where-Object { $_ })
+        if ($players) { $params.Whitelist = $players }
         if ("$($d['port'])") { $params.Port = @{ game = [int]$d['port'] } }
         if ("$($d['password'])") { $params.Password = ConvertTo-SecureString -String "$($d['password'])" -AsPlainText -Force }
         if ("$($d['loginToken'])".Trim()) { $params.LoginToken = ConvertTo-SecureString -String "$($d['loginToken'])".Trim() -AsPlainText -Force }
@@ -213,6 +221,7 @@ game.addEventListener('change', updateGame); updateGame();
 "@
         }
         $joinHtml = "<section id=`"join`"><h2>Verbinden</h2>$($live.JoinInfo)$tokenForm</section>"
+        if ($gp.PSObject.Properties['Whitelist'] -and $gp.Whitelist) { $joinHtml += Get-GsmWhitelistHtml -Name $name }
         $backups = try { @(Get-GameServerBackup -Name $name) } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message; @() }
         $brows = foreach ($b in $backups) {
             $restore = "<form method=`"post`" action=`"/servers/$n/restore`" class=`"inline`" onsubmit=`"return confirm('De huidige wereld wordt vervangen door deze back-up. Doorgaan?')`">$(Get-GsmCsrfFieldHtml)<input type=`"hidden`" name=`"backup`" value=`"$(E $b.Name)`"><button data-busy=`"Herstellen...`">Herstellen</button></form>"
@@ -285,6 +294,26 @@ Opnieuw aanmaken helpt als de container ontbreekt, of zet de versie vast van een
         }
         catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message }
         Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))"
+    }
+
+    # Whitelist: each route only calls the matching cmdlet.
+    Add-PodeRoute -Method Post -Path '/servers/:name/whitelist/:action' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $name = $WebEvent.Parameters['name']
+        $player = "$(if ($WebEvent.Data['player']) { $WebEvent.Data['player'] } else { $WebEvent.Query['player'] })".Trim()
+        switch ($WebEvent.Parameters['action']) {
+            'add' {
+                $r = Invoke-GsmWebAction -Success "'$player' staat op de whitelist van '$name'." -ScriptBlock { Add-GameServerWhitelistPlayer -Name $name -Player $player }
+            }
+            'remove' {
+                $r = Invoke-GsmWebAction -Success "'$player' is van de whitelist van '$name' gehaald." -ScriptBlock { Remove-GameServerWhitelistPlayer -Name $name -Player $player }
+            }
+            'on' { $r = Invoke-GsmWebAction -Success "Whitelist van '$name' staat aan." -ScriptBlock { Enable-GameServerWhitelist -Name $name } }
+            'off' { $r = Invoke-GsmWebAction -Success "Whitelist van '$name' staat uit." -ScriptBlock { Disable-GameServerWhitelist -Name $name } }
+            default { Set-PodeResponseStatus -Code 404; return }
+        }
+        if ($r -and $r.State -eq 'Queued') { Add-PodeFlashMessage -Name 'info' -Message 'De server is nog niet klaar: de wijziging gebeurt zodra hij draait.' }
+        Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))#whitelist"
     }
 
     Add-PodeRoute -Method Post -Path '/servers/:name/restore' -Authentication Login -ScriptBlock {

@@ -4,7 +4,8 @@ $script:LastReportDay = [datetime]::MinValue
 function Invoke-GsmScheduledTask {
     <#
     .SYNOPSIS
-        One scheduler round: monitor + autosaves + scheduled backups + daily log rotation and report.
+        One scheduler round: monitor + queued console commands + autosaves + scheduled backups +
+        daily log rotation and report.
     .DESCRIPTION
         Autosaves and scheduled backups only run for servers the monitor found healthy.
         Intervals come from each server (AutosaveMinutes, Backup.IntervalMinutes).
@@ -14,7 +15,7 @@ function Invoke-GsmScheduledTask {
     [CmdletBinding()]
     param([datetime]$Now = (Get-Date))
 
-    $summary = [ordered]@{ Time = $Now; Servers = 0; Restarted = 0; Saved = 0; BackedUp = 0; Errors = 0 }
+    $summary = [ordered]@{ Time = $Now; Servers = 0; Restarted = 0; Saved = 0; BackedUp = 0; Commands = 0; Errors = 0 }
 
     try {
         $monitor = @(Invoke-GameServerMonitor)
@@ -28,6 +29,12 @@ function Invoke-GsmScheduledTask {
 
     foreach ($rec in @(Get-GsmServerRecord | Where-Object LastMonitorStatus -eq 'Healthy')) {
         $gameProfile = Get-GameProfile -Id $rec.Game
+
+        # Changes made while the server was not ready (e.g. whitelist): send them now.
+        if (@(@($rec.PendingCommands) | Where-Object { $_ }).Count) {
+            try { $summary.Commands += Invoke-GsmPendingCommand -Name $rec.Name }
+            catch { $summary.Errors++; Write-GsmLog -Level ERROR -Message "Wachtende commando's voor '$($rec.Name)' mislukt: $($_.Exception.Message)" -HostName $rec.Host -Server $rec.Name -Action 'Whitelist' -Result 'Failed' }
+        }
 
         if ((Get-GsmProfileCommand -GameProfile $gameProfile -Key 'Save') -and
             (Test-GsmTaskDue -Last $rec.LastSaveAt -Since $rec.CreatedAt -IntervalMinutes $rec.AutosaveMinutes -Now $Now)) {
