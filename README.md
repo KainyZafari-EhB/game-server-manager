@@ -164,5 +164,8 @@ Met echte servers getest:
 - Webinterface: login, alle pagina's en acties, CSRF-bescherming, foutmeldingen, audit-gebruiker
 - Dagrapport: uptime, crashes, herstarts en back-ups uit echte monitorrondes
 
-Niet getest: een Windows-host via WinRM, en een echte Unturned-speler die verbindt (met een geldige
-token en de Server Code); dat vraagt een Unturned-client en een eigen token.
+Getest met een echte speler: verbinden met een Unturned-server via het IP-adres op hetzelfde netwerk
+(Unturned-client, 24/11/2026).
+
+Niet getest: een Windows-host via WinRM, en verbinden via internet met een geldige token en de
+Server Code (dat vraagt een eigen token).
