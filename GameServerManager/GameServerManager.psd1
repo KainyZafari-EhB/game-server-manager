@@ -16,6 +16,8 @@
         # Servers
         'New-GameServer', 'Get-GameServer', 'Start-GameServer', 'Stop-GameServer', 'Remove-GameServer',
         'Test-GameServerHealth', 'Set-GameServerLoginToken', 'Get-GameServerJoinInfo', 'Send-GameServerCommand', 'Save-GameServer'
+        # Ready-made actions (buttons)
+        'Get-GameServerAction', 'Invoke-GameServerAction', 'Get-GameServerCatalog', 'Set-GameServerCheatMode'
         # Backups
         'Backup-GameServer', 'Get-GameServerBackup', 'Restore-GameServer'
         # Monitoring

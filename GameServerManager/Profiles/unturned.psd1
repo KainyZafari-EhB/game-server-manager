@@ -79,4 +79,89 @@
         Kick = 'kick {0}'
         Give = 'give {0}/{1}/{2}'
     }
+
+    # Cheats (a "Cheats" line in Commands.dat) are needed for give, vehicle and experience.
+    # The server only reads it at start ("Failed to enable cheats while running").
+    CheatsFile   = @{ Path = 'Servers/Default/Server/Commands.dat'; Key = 'Cheats' }
+
+    # Name lists for the action buttons, read from the game files: every folder under Path with
+    # an English.dat ("Name ...") and a <folder>.dat ("ID ...") is one entry.
+    Catalogs     = @{
+        item    = @{ Path = 'Bundles/Items' }
+        vehicle = @{ Path = 'Bundles/Vehicles' }
+    }
+
+    # Buttons in the web interface (Invoke-GameServerAction). {field} in Template is replaced by the
+    # checked value. Syntax from the server's own "help" output, e.g. Give [Player]/[ItemID | Name]/[Amount].
+    # Field types: player, text, number (Min/Max), choice (Options), catalog (Catalog).
+    Actions      = @(
+        @{ Id = 'give'; Group = 'Spelers'; Label = 'Item geven'; NeedsCheats = $true
+           Description = 'Geef een speler een item, bijvoorbeeld wapens, eten of bouwmateriaal.'
+           Template = 'give {player}/{item}/{amount}'
+           Fields = @(
+               @{ Name = 'player'; Label = 'Speler'; Type = 'player' }
+               @{ Name = 'item'; Label = 'Item (naam of ID)'; Type = 'catalog'; Catalog = 'item' }
+               @{ Name = 'amount'; Label = 'Aantal'; Type = 'number'; Min = 1; Max = 100; Default = 1 }
+           ) }
+        @{ Id = 'vehicle'; Group = 'Spelers'; Label = 'Voertuig geven'; NeedsCheats = $true
+           Description = 'Zet een voertuig bij een speler neer.'
+           Template = 'vehicle {player}/{vehicle}'
+           Fields = @(
+               @{ Name = 'player'; Label = 'Speler'; Type = 'player' }
+               @{ Name = 'vehicle'; Label = 'Voertuig (naam of ID)'; Type = 'catalog'; Catalog = 'vehicle' }
+           ) }
+        @{ Id = 'experience'; Group = 'Spelers'; Label = 'Ervaring geven'; NeedsCheats = $true
+           Description = 'Geef een speler ervaringspunten om vaardigheden mee te kopen.'
+           Template = 'experience {player}/{amount}'
+           Fields = @(
+               @{ Name = 'player'; Label = 'Speler'; Type = 'player' }
+               @{ Name = 'amount'; Label = 'Punten'; Type = 'number'; Min = 1; Max = 100000; Default = 100 }
+           ) }
+        @{ Id = 'teleport'; Group = 'Spelers'; Label = 'Speler teleporteren'
+           Description = 'Verplaats een speler naar een andere speler of naar een plaats op de kaart.'
+           Template = 'teleport {player}/{target}'
+           Fields = @(
+               @{ Name = 'player'; Label = 'Speler'; Type = 'player' }
+               @{ Name = 'target'; Label = 'Naar (speler of plaats)'; Type = 'text'; Max = 64 }
+           ) }
+        @{ Id = 'day'; Group = 'Wereld'; Label = 'Dag'; Description = 'Maak het meteen dag.'; Template = 'day' }
+        @{ Id = 'night'; Group = 'Wereld'; Label = 'Nacht'; Description = 'Maak het meteen nacht.'; Template = 'night' }
+        @{ Id = 'airdrop'; Group = 'Wereld'; Label = 'Airdrop'; Description = 'Laat een vliegtuig een kist met spullen droppen.'; Template = 'airdrop' }
+        @{ Id = 'weather'; Group = 'Wereld'; Label = 'Weer'
+           Description = 'Start of stop regen of sneeuw.'
+           Template = 'weather {weather}'
+           Fields = @(
+               @{ Name = 'weather'; Label = 'Weer'; Type = 'choice'; Options = @(
+                   @{ Value = 'none'; Label = 'Helder' }, @{ Value = 'storm'; Label = 'Storm' }, @{ Value = 'blizzard'; Label = 'Sneeuwstorm' }) }
+           ) }
+        @{ Id = 'players'; Group = 'Berichten'; Label = 'Wie is online?'; Description = 'Toon de spelers die nu verbonden zijn.'; Template = 'players' }
+        @{ Id = 'say'; Group = 'Berichten'; Label = 'Bericht aan iedereen'
+           Description = 'Zet een bericht in de chat van alle spelers.'
+           Template = 'say {text}'
+           Fields = @( @{ Name = 'text'; Label = 'Bericht'; Type = 'text'; Max = 200 } ) }
+        @{ Id = 'kick'; Group = 'Beheer'; Label = 'Speler eruit zetten'
+           Description = 'Verbreekt de verbinding; de speler kan daarna opnieuw verbinden.'
+           Template = 'kick {player}/{reason}'
+           Fields = @(
+               @{ Name = 'player'; Label = 'Speler'; Type = 'player' }
+               @{ Name = 'reason'; Label = 'Reden'; Type = 'text'; Max = 100; Default = 'Gekickt door de beheerder' }
+           ) }
+        @{ Id = 'ban'; Group = 'Beheer'; Label = 'Speler verbannen'; Confirm = 'Deze speler verbannen?'
+           Description = 'De speler kan een tijd lang niet meer verbinden.'
+           Template = 'ban {player}/{reason}/{duration}'
+           Fields = @(
+               @{ Name = 'player'; Label = 'Speler'; Type = 'player' }
+               @{ Name = 'reason'; Label = 'Reden'; Type = 'text'; Max = 100; Default = 'Verbannen door de beheerder' }
+               @{ Name = 'duration'; Label = 'Hoe lang'; Type = 'choice'; Options = @(
+                   @{ Value = '3600'; Label = '1 uur' }, @{ Value = '86400'; Label = '1 dag' }, @{ Value = '604800'; Label = '1 week' }, @{ Value = '31536000'; Label = '1 jaar' }) }
+           ) }
+        @{ Id = 'admin'; Group = 'Beheer'; Label = 'Beheerder maken'
+           Description = 'De speler mag dan beheerderscommando''s in de chat gebruiken.'
+           Template = 'admin {player}'
+           Fields = @( @{ Name = 'player'; Label = 'Speler'; Type = 'player' } ) }
+        @{ Id = 'unadmin'; Group = 'Beheer'; Label = 'Beheerder afnemen'
+           Description = 'Neemt de beheerdersrechten weer af.'
+           Template = 'unadmin {player}'
+           Fields = @( @{ Name = 'player'; Label = 'Speler'; Type = 'player' } ) }
+    )
 }

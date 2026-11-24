@@ -110,6 +110,76 @@ function Initialize-GsmWebRequest {
     Set-GsmAuditUser -UserName $WebEvent.Auth.User.Name
 }
 
+function Get-GsmActionHtml {
+    <#
+    .SYNOPSIS
+        The "Acties" buttons of a server: one small form per action, grouped (Spelers, Wereld, ...).
+    .DESCRIPTION
+        Actions without fields become a row of plain buttons. Catalog fields get a suggestion list
+        (<datalist>) with "Name (ID)", so typing a few letters is enough. All player fields share
+        one value (see the script in the page), so a player name only has to be typed once.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [object[]]$Actions = @(),
+        [hashtable]$Catalogs = @{},
+        [bool]$Running = $true
+    )
+    $n = [uri]::EscapeDataString($Name)
+    $off = if ($Running) { '' } else { ' disabled' }
+    function Get-Opt($o, $k) { if ($o -is [System.Collections.IDictionary]) { $o[$k] } elseif ($o -and $o.PSObject.Properties[$k]) { $o.PSObject.Properties[$k].Value } }
+    $html = foreach ($group in @($Actions | ForEach-Object { $_.Group } | Select-Object -Unique)) {
+        $inGroup = @($Actions | Where-Object { $_.Group -eq $group })
+        $plain = foreach ($a in @($inGroup | Where-Object { -not $_.Fields.Count })) {
+            $dis = if (-not $a.Available) { ' disabled' } else { $off }
+            "<form method=`"post`" action=`"/servers/$n/action`" class=`"inline`">$(Get-GsmCsrfFieldHtml)<input type=`"hidden`" name=`"action`" value=`"$(E $a.Id)`">" +
+            "<button title=`"$(E $a.Description)`" data-busy=`"Bezig...`"$dis>$(E $a.Label)</button></form>"
+        }
+        $cards = foreach ($a in @($inGroup | Where-Object { $_.Fields.Count })) {
+            $dis = if (-not $a.Available) { ' disabled' } else { $off }
+            $confirm = if ($a.Confirm) { " onsubmit=`"return confirm('$(E $a.Confirm)')`"" } else { '' }
+            $fields = foreach ($f in $a.Fields) {
+                $id = "f-$($a.Id)-$($f.Name)"; $fname = "f_$($f.Name)"; $label = E (Get-Opt $f 'Label')
+                $def = Get-Opt $f 'Default'; $min = Get-Opt $f 'Min'; $max = Get-Opt $f 'Max'
+                $value = if ($null -ne $def) { " value=`"$(E $def)`"" } else { '' }
+                $range = ''
+                if ($null -ne $min) { $range += ' min="' + $min + '"' }
+                if ($null -ne $max) { $range += ' max="' + $max + '"' }
+                $maxLength = if ($max) { $max } else { 64 }
+                $control = switch (Get-Opt $f 'Type') {
+                    'player' { "<input id=`"$id`" name=`"$fname`" class=`"player`" required maxlength=`"64`" autocomplete=`"off`" placeholder=`"naam of Steam ID`">" }
+                    'number' { "<input id=`"$id`" name=`"$fname`" type=`"number`" required$range$value>" }
+                    'choice' {
+                        $opts = (@(Get-Opt $f 'Options') | ForEach-Object { "<option value=`"$(E (Get-Opt $_ 'Value'))`">$(E (Get-Opt $_ 'Label'))</option>" }) -join ''
+                        "<select id=`"$id`" name=`"$fname`">$opts</select>"
+                    }
+                    'catalog' {
+                        $cat = Get-Opt $f 'Catalog'
+                        $list = if ($Catalogs[$cat]) { " list=`"cat-$(E $cat)`"" } else { '' }
+                        "<input id=`"$id`" name=`"$fname`" required maxlength=`"64`" autocomplete=`"off`" placeholder=`"typ een paar letters`"$list>"
+                    }
+                    default { "<input id=`"$id`" name=`"$fname`" required maxlength=`"$maxLength`"$value>" }
+                }
+                "<div><label for=`"$id`">$label</label>$control</div>"
+            }
+            $why = if (-not $a.Available) { "<div class=`"hint warn`">$(E $a.Reason)</div>" } else { '' }
+            "<form method=`"post`" action=`"/servers/$n/action`" class=`"action-card`"$confirm>$(Get-GsmCsrfFieldHtml)<input type=`"hidden`" name=`"action`" value=`"$(E $a.Id)`">" +
+            "<fieldset$dis><div class=`"action-title`">$(E $a.Label)</div><div class=`"hint`">$(E $a.Description)</div>$($fields -join '')$why" +
+            "<button class=`"primary`" data-busy=`"Bezig...`">$(E $a.Label)</button></fieldset></form>"
+        }
+        $row = if ($plain) { "<div class=`"actions`">$($plain -join '')</div>" } else { '' }
+        $grid = if ($cards) { "<div class=`"action-grid`">$($cards -join '')</div>" } else { '' }
+        # Beheer (kick, ban, admin) is folded away: used less often and the riskiest buttons.
+        $open = if ($group -eq 'Beheer') { '' } else { ' open' }
+        "<details class=`"action-group`"$open><summary>$(E $group)</summary>$row$grid</details>"
+    }
+    $lists = foreach ($c in $Catalogs.Keys) {
+        $opts = (@($Catalogs[$c]) | ForEach-Object { $v = if ($_.Id) { "$($_.Name) ($($_.Id))" } else { $_.Name }; "<option value=`"$(E $v)`">" }) -join ''
+        "<datalist id=`"cat-$(E $c)`">$opts</datalist>"
+    }
+    ($html -join '') + ($lists -join '')
+}
+
 function ConvertTo-GsmPage {
     param([Parameter(Mandatory)][string]$Title, [string]$Body = '', [string]$Active = '')
     $user = if ($WebEvent.Auth -and $WebEvent.Auth.User) { $WebEvent.Auth.User.Name } else { $null }
@@ -165,6 +235,9 @@ a.button{display:inline-block;padding:.45rem .9rem;border-radius:6px;text-decora
 details.advanced{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.8rem 1rem;margin:1rem 0}details.advanced summary{cursor:pointer;font-weight:600}details.advanced[open] summary{margin-bottom:.5rem}
 details.danger-zone summary{color:var(--bad)}.summary{font-weight:600}button.big{padding:.6rem 1.2rem;font-size:1.05rem}
 .next{padding:.7rem .9rem;border-radius:8px;margin:0 0 .8rem;border:1px solid;border-left-width:5px}.next.ok{color:var(--ok)}.next.info{color:var(--info)}.next.warn{color:var(--warn)}.next.error{color:var(--bad)}
+.action-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.75rem}.action-card{border:1px solid var(--line);border-radius:10px;padding:.7rem .8rem;background:var(--bg)}
+.action-card fieldset{border:0;padding:0;margin:0;min-width:0}.action-card label{font-size:.85rem;margin:.4rem 0 .15rem}.action-card input,.action-card select{background:var(--card);max-width:none}.action-card button{margin-top:.6rem}
+.action-title{font-weight:700}fieldset:disabled{opacity:.55}details.action-group{margin:.9rem 0}details.action-group>summary{cursor:pointer;font-weight:700;margin-bottom:.5rem}.cheats{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;padding:.6rem .8rem;border:1px dashed var(--line);border-radius:8px}
 pre.console{background:#0b0e11;color:#d1e7d1;padding:.7rem;border-radius:8px;white-space:pre-wrap}.hint{color:var(--muted);font-size:.85rem}
 </style></head><body>$nav<main><h1>$(E $Title)</h1>$flash$Body</main>
 <script>

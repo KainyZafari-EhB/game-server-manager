@@ -21,6 +21,8 @@ function New-GameServer {
         [securestring]$Password,
         # Steam Game Server Login Token (Unturned): needed to join over the Internet. See docs/unturned-gslt.md
         [securestring]$LoginToken,
+        # Turn cheats on (Unturned: needed to give items, vehicles and experience).
+        [switch]$Cheats,
         [ValidateRange(1, 256)][int]$MemoryGB,
         [ValidateRange(0, 1440)][int]$AutosaveMinutes = 15,
         [ValidateRange(0, 10080)][int]$BackupIntervalMinutes = 360,
@@ -138,6 +140,12 @@ function New-GameServer {
             Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.SetConfigLine -ArgumentList $volumeName,
                 (Expand-GsmProfileValue -Value $tf.Path -ServerName $Name), $tf.Key, $plainToken, $settings.Backup.HelperImage | Out-Null
         }
+        $hasCheats = [bool]($gameProfile.PSObject.Properties['CheatsFile'] -and $gameProfile.CheatsFile)
+        if ($Cheats -and $hasCheats) {
+            $cf = $gameProfile.CheatsFile
+            Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.SetConfigLine -ArgumentList $volumeName,
+                (Expand-GsmProfileValue -Value $cf.Path -ServerName $Name), $cf.Key, '', $settings.Backup.HelperImage | Out-Null
+        }
         $record = [ordered]@{
             Name            = $Name
             Game            = $Game
@@ -161,6 +169,7 @@ function New-GameServer {
             ReadyForStart   = $null
             # Only whether a token is set; the token itself stays in the server's own config file.
             LoginTokenSet   = [bool]$plainToken
+            Cheats          = [bool]($Cheats -and $hasCheats)
             CreatedAt       = (Get-Date).ToString('o')
             CreatedBy       = Get-GsmAuditUser
         }

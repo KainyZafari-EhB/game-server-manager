@@ -116,11 +116,12 @@ Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
         $games = (Get-GameProfile | ForEach-Object {
             $pw = if ($_.PasswordFile -or $_.PasswordEnv) { '1' } else { '0' }
             $tok = if ($_.LoginTokenFile) { '1' } else { '0' }
+            $cht = if ($_.PSObject.Properties['CheatsFile'] -and $_.CheatsFile) { '1' } else { '0' }
             $port = @($_.Ports)[0]
             $checked = if ($first) { ' checked' } else { '' }; $first = $false
             $mem = if ($_.MinResources) { "Minstens $(E $_.MinResources.MemoryGB) GB geheugen &middot; $(E $_.MinResources.DiskGB) GB schijfruimte" } else { '' }
             @"
-<label class="choice"><input type="radio" name="game" value="$(E $_.Id)"$checked data-name="$(E $_.DisplayName)" data-password="$pw" data-token="$tok" data-port="$(E $port.DefaultHostPort)/$(E $port.Protocol)" data-join="$(E $_.JoinHint)">
+<label class="choice"><input type="radio" name="game" value="$(E $_.Id)"$checked data-name="$(E $_.DisplayName)" data-password="$pw" data-token="$tok" data-cheats="$cht" data-port="$(E $port.DefaultHostPort)/$(E $port.Protocol)" data-join="$(E $_.JoinHint)">
 <span class="choice-title">$(E $_.DisplayName)</span><span class="hint">$(E $_.Description)</span><span class="hint">$mem</span></label>
 "@
         }) -join ''
@@ -147,7 +148,7 @@ Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
 <div class="hint" id="nameCheck">Hiermee herken je de server in de lijst. Gebruik kleine letters, cijfers en streepjes, zoals <code>survival</code> of <code>vrienden-2</code>.</div>
 $hostHtml</section>
 
-<section class="step"><h2><span class="num">3</span> Wie mag er spelen? <span class="optional">optioneel</span></h2>
+<section class="step"><h2><span class="num">3</span> Spelinstellingen <span class="optional">optioneel</span></h2>
 <div id="passwordField"><label for="password">Wachtwoord voor spelers</label>
 <input id="password" name="password" type="password" autocomplete="new-password">
 <div class="hint">Laat leeg als iedereen die de server kent mag meedoen.</div></div>
@@ -156,6 +157,8 @@ $hostHtml</section>
 <input id="loginToken" name="loginToken" type="password" autocomplete="off" spellcheck="false" placeholder="Plak hier de token (mag leeg)">
 <div class="hint"><b>Zonder token</b> kunnen alleen spelers op hetzelfde netwerk (dezelfde wifi) verbinden.
 <b>Met token</b> kunnen vrienden overal via internet meedoen. Een token maken is gratis en duurt ongeveer 5 minuten: <a href="/help/gslt" target="_blank">zo doe je dat</a>. Je kunt hem ook later nog instellen.</div></div>
+<div id="cheatsField"><label><input type="checkbox" name="cheats" value="1" id="cheats"> Cheats aanzetten</label>
+<div class="hint">Nodig om spelers via de knoppen items, voertuigen en ervaring te geven. Beheerders in het spel kunnen dan ook cheat-commando's gebruiken. Kan later nog aan of uit.</div></div>
 </section>
 
 <details class="advanced"><summary>Geavanceerde instellingen <span class="hint">(niet nodig: de standaardwaarden werken)</span></summary>
@@ -195,6 +198,8 @@ function update() {
   show('passwordField', g.password === '1'); show('noPassword', g.password !== '1');
   if (g.password !== '1') document.getElementById('password').value = '';
   show('tokenField', g.token === '1');
+  show('cheatsField', g.cheats === '1');
+  if (g.cheats !== '1') document.getElementById('cheats').checked = false;
   if (g.token !== '1') document.getElementById('loginToken').value = '';
   document.getElementById('portHint').textContent = 'Leeg = ' + g.port + ', of de eerstvolgende vrije poort.';
   const n = nameInput.value;
@@ -203,7 +208,7 @@ function update() {
   else { nameCheck.textContent = 'Nog niet goed: minstens 2 tekens, alleen kleine letters, cijfers en streepjes, en niet beginnen met een streepje.'; nameCheck.className = 'hint bad'; }
   const pw = document.getElementById('password').value ? 'met wachtwoord' : 'zonder wachtwoord';
   const tok = g.token === '1' ? (document.getElementById('loginToken').value.trim() ? ', te spelen via internet' : ', alleen op hetzelfde netwerk (geen token)') : '';
-  const who = g.password === '1' ? ', ' + pw : '';
+  const who = (g.password === '1' ? ', ' + pw : '') + (document.getElementById('cheats').checked ? ', met cheats' : '');
   document.getElementById('summary').textContent = n
     ? 'Je maakt een ' + g.name + '-server "' + n + '"' + who + tok + '. ' + g.join
     : 'Vul eerst bij stap 2 een naam in.';
@@ -225,6 +230,7 @@ form.addEventListener('input', update); form.addEventListener('change', update);
         if ("$($d['memory'])") { $params.MemoryGB = [int]$d['memory'] }
         if ("$($d['port'])") { $params.Port = @{ game = [int]$d['port'] } }
         if ("$($d['password'])") { $params.Password = ConvertTo-SecureString -String "$($d['password'])" -AsPlainText -Force }
+        if ("$($d['cheats'])" -eq '1') { $params.Cheats = $true }
         if ("$($d['loginToken'])".Trim()) { $params.LoginToken = ConvertTo-SecureString -String "$($d['loginToken'])".Trim() -AsPlainText -Force }
         $created = Invoke-GsmWebAction -Success "Server '$($params.Name)' is aangemaakt en gestart." -ScriptBlock { New-GameServer @params }
         if ($created) { Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($params.Name))" } else { Move-PodeResponseUrl -Url '/servers/new' }
@@ -287,6 +293,36 @@ form.addEventListener('input', update); form.addEventListener('change', update);
             $joinIntro = if ($gp.JoinHint) { "<p class=`"hint`">Zo komen spelers op je server. $(E $gp.JoinHint)</p>" } else { '' }
             $joinHtml = "<section id=`"join`"><h2>Verbinden</h2>$joinIntro<div id=`"joininfo`" data-live><table>$($rows -join '')</table>$notes</div>$tokenForm</section>"
         }
+        # Ready-made actions ("Acties"), for games that have them (Unturned).
+        $actionsHtml = ''
+        $acts = @(try { Get-GameServerAction -Name $name } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message })
+        if ($acts.Count) {
+            $isRunning = $s.Status -in 'Running', 'Recovered'
+            $catalogs = @{}
+            foreach ($c in @($acts | ForEach-Object { $_.Fields } | Where-Object { $_.Type -eq 'catalog' } | ForEach-Object { $_.Catalog } | Select-Object -Unique)) {
+                $list = @(try { Get-GameServerCatalog -Name $name -Catalog $c } catch { $null })
+                if ($list.Count) { $catalogs[$c] = $list }
+            }
+            $answer = (@(Get-PodeFlashMessage -Name 'action') | Where-Object { $_ } | ForEach-Object { "<pre class=`"console`">$(E $_)</pre>" }) -join ''
+            $answer += (@(Get-PodeFlashMessage -Name 'actionerror') | Where-Object { $_ } | ForEach-Object { "<div class=`"flash error`">$(E $_)</div>" }) -join ''
+            $cheatsHtml = ''
+            $gp2 = Get-GameProfile -Id $s.Game
+            if ($gp2.PSObject.Properties['CheatsFile'] -and $gp2.CheatsFile) {
+                $needing = (@($acts | Where-Object NeedsCheats | ForEach-Object { $_.Label }) -join ', ')
+                # Get-GameServer doesn't carry the flag; the actions know whether cheats are on.
+                $cheatsOn = -not @($acts | Where-Object { $_.NeedsCheats -and -not $_.Available }).Count
+                $badge = if ($cheatsOn) { '<span class="badge ok">Aan</span>' } else { '<span class="badge warn">Uit</span>' }
+                $btn = if ($cheatsOn) { "<button name=`"enable`" value=`"0`" data-busy=`"Uitzetten en herstarten...`">Cheats uitzetten</button>" }
+                       else { "<button name=`"enable`" value=`"1`" class=`"primary`" data-busy=`"Aanzetten en herstarten...`">Cheats aanzetten</button>" }
+                $restartNote = if ($isRunning) { ' De server herstart daarvoor (ongeveer 30 seconden).' } else { '' }
+                $cheatsHtml = "<form method=`"post`" action=`"/servers/$n/cheats`" class=`"cheats`">$(Get-GsmCsrfFieldHtml)<span><b>Cheats</b> $badge</span>" +
+                    "<span class=`"hint`">Nodig voor: $(E $needing).$restartNote</span>$btn</form>"
+            }
+            $notRunning = if (-not $isRunning) { '<div class="next info"><b>De server staat uit.</b> Start de server om de acties te gebruiken.</div>' } else { '' }
+            $actionsHtml = "<section id=`"acties`"><h2>Acties</h2><p class=`"hint`">Snelle knoppen voor wat je vaak doet. Vul in, klik, en het antwoord van de server verschijnt hier. " +
+                "Spelers vind je met <b>Wie is online?</b>; een deel van de naam is genoeg.</p>$answer$notRunning$cheatsHtml" +
+                (Get-GsmActionHtml -Name $name -Actions $acts -Catalogs $catalogs -Running $isRunning) + '</section>'
+        }
         $backups = try { @(Get-GameServerBackup -Name $name) } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message; @() }
         $brows = foreach ($b in $backups) {
             $restore = "<form method=`"post`" action=`"/servers/$n/restore`" class=`"inline`" onsubmit=`"return confirm('De huidige wereld wordt vervangen door deze back-up. Doorgaan?')`">$(Get-GsmCsrfFieldHtml)<input type=`"hidden`" name=`"backup`" value=`"$(E $b.Name)`"><button data-busy=`"Herstellen...`">Herstellen</button></form>"
@@ -306,6 +342,7 @@ form.addEventListener('input', update); form.addEventListener('change', update);
 </table>
 <p>$(Get-GsmServerActionHtml -Name $name -Status $s.Status -Detail)</p></section>
 $joinHtml
+$actionsHtml
 <section><h2>Back-ups</h2>
 <p class="hint">Een back-up is een kopie van de wereld. Ging er iets mis (iets kapot, verkeerd veranderd)? Klik dan bij een back-up op <b>Herstellen</b> om terug te gaan naar dat moment. Er wordt automatisch een back-up gemaakt; met de knop <b>Back-up</b> bovenaan maak je er zelf een.</p>
 <table class="cards"><thead><tr><th>Gemaakt</th><th>Soort</th><th>Grootte</th><th></th></tr></thead><tbody>$($brows -join '')</tbody></table></section>
@@ -320,6 +357,21 @@ $joinHtml
 <label><input type="checkbox" name="keepData" value="1" checked> Wereld bewaren (dan kun je later een server met dezelfde naam maken en verder spelen)</label>
 <label><input type="checkbox" name="removeBackups" value="1"> Ook de back-ups verwijderen</label>
 <p><button class="danger" data-busy="Verwijderen...">Server verwijderen</button></p></form></details>
+<script>
+// One player name for all action forms: typing it in one fills the others, and it is remembered.
+(function () {
+  const fields = document.querySelectorAll('input.player');
+  let saved = '';
+  try { saved = localStorage.getItem('gsm-player') || ''; } catch (e) { }
+  fields.forEach(f => {
+    if (saved) f.value = saved;
+    f.addEventListener('input', () => {
+      fields.forEach(o => { if (o !== f) o.value = f.value; });
+      try { localStorage.setItem('gsm-player', f.value); } catch (e) { }
+    });
+  });
+})();
+</script>
 "@
         Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title "Server $name" -Body $body)
     }
@@ -374,6 +426,31 @@ $joinHtml
             Remove-GameServer -Name $name -KeepData:$keep -RemoveBackups:$removeBackups -Confirm:$false
         } | Out-Null
         Move-PodeResponseUrl -Url '/'
+    }
+
+    Add-PodeRoute -Method Post -Path '/servers/:name/action' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $name = $WebEvent.Parameters['name']
+        $d = $WebEvent.Data
+        $values = @{}
+        foreach ($k in @($d.Keys)) { if ("$k" -like 'f_*') { $values["$k".Substring(2)] = "$($d[$k])" } }
+        try {
+            $act = Get-GameServerAction -Name $name | Where-Object Id -eq "$($d['action'])"
+            $answer = Invoke-GameServerAction -Name $name -Action "$($d['action'])" -Values $values
+            if (-not "$answer".Trim()) { $answer = '(gedaan; de server gaf geen antwoord)' }
+            Add-PodeFlashMessage -Name 'action' -Message "$($act.Label)`n$answer"
+        }
+        catch { Add-PodeFlashMessage -Name 'actionerror' -Message $_.Exception.Message }
+        Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))#acties"
+    }
+
+    Add-PodeRoute -Method Post -Path '/servers/:name/cheats' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $name = $WebEvent.Parameters['name']
+        $on = "$($WebEvent.Data['enable'])" -eq '1'
+        $msg = if ($on) { "Cheats staan aan voor '$name'. De knoppen voor items, voertuigen en ervaring werken zodra de server klaar is." } else { "Cheats staan uit voor '$name'." }
+        Invoke-GsmWebAction -Success $msg -ScriptBlock { Set-GameServerCheatMode -Name $name -Enabled $on -Restart -WarningAction SilentlyContinue } | Out-Null
+        Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))#acties"
     }
 
     Add-PodeRoute -Method Post -Path '/servers/:name/logintoken' -Authentication Login -ScriptBlock {

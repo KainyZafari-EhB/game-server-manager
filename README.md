@@ -60,6 +60,20 @@ zonder port forwarding, maar alleen als de server een **Steam login token (GSLT)
 kunnen alleen spelers in hetzelfde netwerk verbinden. Iedere gebruiker maakt zijn eigen token:
 zie [docs/unturned-gslt.md](docs/unturned-gslt.md).
 
+**Acties (knoppen).** Voor Unturned heeft de serverpagina knoppen voor wat je vaak doet: item,
+voertuig of ervaring geven, teleporteren, dag/nacht, weer, airdrop, bericht aan iedereen, wie is
+online, kick, ban en beheerder maken. Items en voertuigen kies je op naam uit een lijst die uit de
+gamebestanden van de server gelezen wordt (bv. `Military Knife (121)`). De knoppen staan als data in
+het profiel (`Actions`), met de syntax uit de `help` van de server zelf. Geven kan alleen met
+**cheats** aan; die leest de server bij het starten, dus aanzetten betekent herstarten.
+
+```powershell
+Set-GameServerCheatMode vrienden $true -Restart
+Get-GameServerAction vrienden | Format-Table Id, Label, Available
+Invoke-GameServerAction vrienden give -Values @{ player = 'Kainy'; item = 'Military Knife'; amount = 2 }
+Get-GameServerCatalog vrienden item | Where-Object Name -like '*knife*'
+```
+
 Minecraft heeft geen Server Code: spelers verbinden met `IP:poort`. Over het internet kan dat met
 port forwarding van de TCP-poort, of via een VPN zoals Tailscale.
 
@@ -141,7 +155,10 @@ Met echte servers getest:
   herstart, nette stop (exitcode 0), verwijderen
 - Unturned: installeren, klaar-regel, wachtwoord (gecontroleerd met een A2S-query), console, opslaan,
   back-up en restore van de wereld, crash met herstart, nette stop via `shutdown` (exitcode 0),
-  internetmodus met Server Code, login token instellen/verwijderen, herkennen van een ongeldige token
+  internetmodus met Server Code, login token instellen/verwijderen, herkennen van een ongeldige token,
+  acties via de knoppen, cheats aan/uit, itemlijst (1.168 items, 63 voertuigen). Geven aan een echte
+  speler is niet getest (er was niemand online); de server kwam wel voorbij de cheats-controle
+  ("Failed to find anyone called ..."). De eenheid van de ban-duur (seconden) is niet bevestigd.
 - Tweede host via SSH: parallelle controle, installeren, console, crash en herstart, onbereikbare host
   (status Unknown), verwijderen. De tweede host is een gesimuleerde host (container), geen tweede pc.
 - Webinterface: login, alle pagina's en acties, CSRF-bescherming, foutmeldingen, audit-gebruiker

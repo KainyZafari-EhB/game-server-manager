@@ -166,10 +166,30 @@ $script:HostScript.ExecCommand = {
     if ($LASTEXITCODE -ne 0) { throw "Commando '$Command' mislukt: $(($out | Out-String).Trim())" }
     if ($WaitMilliseconds -le 0) { return ($out | Out-String).Trim() }
     Start-Sleep -Milliseconds $WaitMilliseconds
-    # Strip terminal colour/control codes (ESC[..m, ESC[6n) and carriage returns.
+    # Strip terminal colour/control codes (ESC[..m, ESC[6n) and carriage returns. Leave out the
+    # echo of the typed command (the terminal repeats it, sometimes without its first letters).
+    # A slow answer is waited for up to 4 more seconds, so it doesn't end up under the next command.
     $esc = [char]27
-    $logs = & docker logs --since $since $Container 2>&1 | ForEach-Object { ("$_" -replace "$esc\[[0-9;?]*[A-Za-z]", '').TrimEnd() }
-    ($logs | Where-Object { $_ -and $_ -notmatch 'Shader|subshaders' }) -join [Environment]::NewLine
+    $deadline = (Get-Date).AddSeconds(4)
+    do {
+        $lines = @(& docker logs --since $since $Container 2>&1 | ForEach-Object { ("$_" -replace "$esc\[[0-9;?]*[A-Za-z]", '').Trim() } |
+            Where-Object { $_ -and $_ -notmatch 'Shader|subshaders' -and -not ($_.Length -ge 2 -and $Command.EndsWith($_)) })
+        if ($lines.Count) { break }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    $lines -join [Environment]::NewLine
+}
+
+# Name list from the game files (e.g. Unturned items): for each folder under Path with an
+# English.dat, prints "ID <n> Name <text>" from <folder>.dat and English.dat. Parsed by the caller.
+$script:HostScript.CatalogList = {
+    param([string]$Volume, [string]$Path, [string]$HelperImage)
+    $sh = 'set -f; cd /data/$P 2>/dev/null || exit 0; for e in $(find . -name English.dat); do d=${e%/English.dat}; ' +
+          'i=$(find $d -maxdepth 1 -name *.dat ! -name English.dat -exec grep -h -m1 ^ID[[:space:]] {} + | head -1); ' +
+          'n=$(grep -m1 -E ^.?.?.?Name[[:space:]] $e); echo $i $n; done | tr -d \\r'
+    $out = & docker run --rm -v ($Volume + ':/data:ro') -e ('P=' + $Path) $HelperImage sh -c $sh 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Lijst lezen mislukt: $(($out | Out-String).Trim())" }
+    $out | ForEach-Object { "$_" }
 }
 
 # --- Backups -------------------------------------------------------------------

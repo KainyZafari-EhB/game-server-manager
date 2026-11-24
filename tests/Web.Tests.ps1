@@ -84,3 +84,41 @@ Describe 'Web server script' {
         $used | Where-Object { $_ -notin $exported -and $_ -notin $helpers -and $_ -ne 'Start-GsmWeb' } | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Action buttons' {
+    BeforeAll {
+        $script:Acts = @(
+            [pscustomobject]@{ Id = 'give'; Group = 'Spelers'; Label = 'Item geven'; Description = 'Geef iets'; Confirm = $null; Available = $false; Reason = 'Hiervoor moeten cheats aan staan.'
+                Fields = @(@{ Name = 'player'; Label = 'Speler'; Type = 'player' }, @{ Name = 'item'; Label = 'Item'; Type = 'catalog'; Catalog = 'item' }, @{ Name = 'amount'; Label = 'Aantal'; Type = 'number'; Min = 1; Max = 100; Default = 1 }) }
+            [pscustomobject]@{ Id = 'day'; Group = 'Wereld'; Label = 'Dag'; Description = 'Maak het dag'; Confirm = $null; Available = $true; Reason = $null; Fields = @() }
+            [pscustomobject]@{ Id = 'ban'; Group = 'Beheer'; Label = 'Verbannen'; Description = 'x'; Confirm = 'Zeker?'; Available = $true; Reason = $null
+                Fields = @(@{ Name = 'player'; Label = 'Speler'; Type = 'player' }) }
+        )
+        $script:Html = Get-GsmActionHtml -Name 'my srv' -Actions $script:Acts -Catalogs @{ item = @([pscustomobject]@{ Id = 121; Name = 'Military <Knife>' }, [pscustomobject]@{ Id = $null; Name = 'APC' }) }
+    }
+
+    It 'groups the actions and posts each one with a CSRF token to the encoded server URL' {
+        $script:Html | Should -BeLike '*<details class="action-group" open><summary>Spelers</summary>*<summary>Wereld</summary>*<details class="action-group"><summary>Beheer</summary>*'
+        $script:Html | Should -BeLike '*action="/servers/my%20srv/action"*'
+        ([regex]::Matches($script:Html, 'name="pode.csrf"')).Count | Should -Be 3
+    }
+
+    It 'disables an unavailable action and says why' {
+        $script:Html | Should -BeLike '*<fieldset disabled><div class="action-title">Item geven*Hiervoor moeten cheats aan staan.*'
+    }
+
+    It 'makes a suggestion list with "Name (ID)", encoded' {
+        $script:Html | Should -BeLike '*<datalist id="cat-item"><option value="Military &lt;Knife&gt; (121)"><option value="APC"></datalist>*'
+        $script:Html | Should -BeLike '*list="cat-item"*'
+    }
+
+    It 'renders number limits, a default and a confirmation' {
+        $script:Html | Should -BeLike '*type="number" required min="1" max="100" value="1"*'
+        $script:Html | Should -BeLike "*onsubmit=`"return confirm('Zeker?')`"*"
+    }
+
+    It 'disables everything when the server is not running' {
+        $off = Get-GsmActionHtml -Name 'x' -Actions $script:Acts -Running $false
+        $off | Should -BeLike '*<button title="Maak het dag" data-busy="Bezig..." disabled>Dag</button>*'
+    }
+}
