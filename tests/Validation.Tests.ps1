@@ -38,6 +38,41 @@ Describe 'Test-GsmResourceRequirement' {
     }
 }
 
+Describe 'Resolve-GsmPortMapping with a following port (Unturned: query + game traffic)' {
+    BeforeAll {
+        $script:ut = @(
+            @{ Name = 'game'; ContainerPort = 27015; Protocol = 'udp'; DefaultHostPort = 27015 }
+            [pscustomobject]@{ Name = 'traffic'; ContainerPort = 27016; Protocol = 'udp'; FollowsPort = 'game'; Offset = 1 }
+        )
+    }
+
+    It 'maps the second port right after the first' {
+        $m = InModuleScope GameServerManager -Parameters @{ P = $ut } { Resolve-GsmPortMapping -ProfilePorts $P }
+        $m.HostPort | Should -Be @(27015, 27016)
+        $m.ContainerPort | Should -Be @(27015, 27016)
+    }
+
+    It 'skips a base port whose follower is taken, so a second server gets 27017/27018' {
+        $m = InModuleScope GameServerManager -Parameters @{ P = $ut } { Resolve-GsmPortMapping -ProfilePorts $P -UsedPorts 'udp/27015', 'udp/27016' }
+        $m.HostPort | Should -Be @(27017, 27018)
+        $m = InModuleScope GameServerManager -Parameters @{ P = $ut } { Resolve-GsmPortMapping -ProfilePorts $P -UsedPorts 'udp/27016' }
+        $m.HostPort | Should -Be @(27017, 27018)
+    }
+
+    It 'refuses a requested port whose follower is taken, and only accepts the base name' {
+        { InModuleScope GameServerManager -Parameters @{ P = $ut } { Resolve-GsmPortMapping -ProfilePorts $P -Requested @{ game = 28000 } -UsedPorts 'udp/28001' } } |
+            Should -Throw '*28000 is al in gebruik (of de poort erna*'
+        { InModuleScope GameServerManager -Parameters @{ P = $ut } { Resolve-GsmPortMapping -ProfilePorts $P -Requested @{ traffic = 28001 } } } |
+            Should -Throw "*Onbekende poortnaam 'traffic'*"
+    }
+
+    It 'the Unturned profile publishes two consecutive UDP ports' {
+        $p = Get-GameProfile -Id unturned
+        $m = InModuleScope GameServerManager -Parameters @{ P = $p.Ports } { Resolve-GsmPortMapping -ProfilePorts $P }
+        ($m | ForEach-Object { "$($_.Protocol)/$($_.HostPort):$($_.ContainerPort)" }) | Should -Be @('udp/27015:27015', 'udp/27016:27016')
+    }
+}
+
 Describe 'Resolve-GsmPortMapping' {
     BeforeAll {
         $script:ports = @(

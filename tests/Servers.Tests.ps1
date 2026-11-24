@@ -8,7 +8,7 @@ BeforeAll {
         param([double]$FreeMemoryGB = 16, [string[]]$UsedPorts = @('tcp/25565'))
         $script:HS = InModuleScope GameServerManager { $script:HostScript }
         $script:FakeHost = @{ Mem = $FreeMemoryGB; Used = $UsedPorts; Calls = [System.Collections.Generic.List[string]]::new(); LastSpec = $null
-            Code = '90297633548510233'; TokenError = $null }
+            Code = '90297633548510233'; TokenError = $null; VolumeExists = $false }
         Mock Invoke-GsmOnSingleHost -ModuleName GameServerManager -MockWith {
             $fake = $script:FakeHost
             # Identify which host script was sent (Pester hands the mock a copy, so compare text).
@@ -17,6 +17,7 @@ BeforeAll {
                 [pscustomobject]@{ FreeMemoryGB = $fake.Mem; CpuCores = 4; FreeDiskGB = 100 }
             }
             elseif ($kind -eq 'UsedPorts') { $fake.Used }
+            elseif ($kind -eq 'VolumeExists') { $fake.VolumeExists }
             elseif ($kind -eq 'Health') { [pscustomobject]@{ Exists = $true; Running = $true; Ready = $true; ExitCode = 0 } }
             elseif ($kind -eq 'CreateContainer') { $fake.Calls.Add('create'); $fake.LastSpec = $ArgumentList[0]; 'abc123' }
             elseif ($kind -eq 'SetConfigLine') { $fake.Calls.Add("config:$($ArgumentList[1])|$($ArgumentList[2])|$($ArgumentList[3])") }
@@ -76,7 +77,7 @@ Describe 'New-GameServer' {
     It 'gives two servers on one host different ports' {
         New-GameServer -Name 'one' -Game 'unturned' -HostName 'local' -NoStart | Out-Null
         $two = New-GameServer -Name 'two' -Game 'unturned' -HostName 'local' -NoStart
-        $two.Ports | Should -Be 'udp/27016'
+        $two.Ports | Should -Be 'udp/27017, udp/27018'
         $two.Status | Should -Be 'Stopped'
     }
 
@@ -100,6 +101,14 @@ Describe 'New-GameServer' {
         { New-GameServer -Name 'broken' -Game 'minecraft-java' -HostName 'local' } | Should -Throw '*Installatie van*mislukt*'
         Get-FakeCall | Should -Contain 'remove:True'
         Get-GameServer | Where-Object Name -eq 'broken' | Should -BeNullOrEmpty
+    }
+
+    It 'keeps an existing world when recreating a server fails' {
+        $script:FakeHost.VolumeExists = $true
+        Mock Invoke-GsmOnSingleHost -ModuleName GameServerManager -ParameterFilter { $ScriptBlock.ToString() -eq $script:HS.CreateContainer.ToString() } -MockWith { throw 'pull failed' }
+        { New-GameServer -Name 'kept' -Game 'minecraft-java' -HostName 'local' } | Should -Throw '*Installatie van*mislukt*'
+        Get-FakeCall | Should -Contain 'remove:False'
+        Get-FakeCall | Should -Not -Contain 'remove:True'
     }
 
     It 'writes the Unturned password to Commands.dat before starting' {

@@ -126,7 +126,10 @@ function New-GameServer {
     $portText = ($ports | ForEach-Object { "$($_.Name) $($_.Protocol.ToUpper()) $($_.HostPort)" }) -join ', '
     if (-not $PSCmdlet.ShouldProcess("$Name op $HostName ($portText)", 'Gameserver aanmaken')) { return }
 
-    # 4. Create; clean up the container if anything after this point fails
+    # 4. Create; clean up the container if anything after this point fails. A volume that was
+    #    already there holds a kept world (server recreated with the same name): never delete it.
+    $volumeExisted = [bool](Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.VolumeExists -ArgumentList $volumeName)
+    if ($volumeExisted) { Write-GsmLog -Message "Bestaande wereld '$volumeName' wordt hergebruikt" @log -Result 'Success' }
     try {
         $containerId = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.CreateContainer -ArgumentList @(, $spec)
         if ($plainPassword -and $hasPasswordFile) {
@@ -178,7 +181,7 @@ function New-GameServer {
     catch {
         $err = $_.Exception.Message
         try {
-            Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.RemoveContainer -ArgumentList $containerName, $volumeName, $true | Out-Null
+            Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.RemoveContainer -ArgumentList $containerName, $volumeName, (-not $volumeExisted) | Out-Null
         }
         catch { Write-GsmLog -Level WARNING -Message "Opruimen na mislukte installatie mislukt: $($_.Exception.Message)" @log -Result 'Failed' }
         Remove-GsmServerRecord -Name $Name

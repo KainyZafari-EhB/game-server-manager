@@ -2,16 +2,6 @@
 # The actions themselves are data in the game profile (Actions); these functions check the
 # values and turn them into one console command.
 
-# Profile data can be a hashtable or an object, and most keys are optional. Under StrictMode a missing
-# property is an error, so optional values are read through this helper ($null when missing).
-function Get-GsmOptional {
-    param($Object, [string]$Key)
-    if ($null -eq $Object) { return $null }
-    if ($Object -is [System.Collections.IDictionary]) { return $Object[$Key] }
-    $p = $Object.PSObject.Properties[$Key]
-    if ($p) { $p.Value } else { $null }
-}
-
 function Get-GameServerAction {
     <#
     .SYNOPSIS

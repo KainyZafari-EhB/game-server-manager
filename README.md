@@ -44,7 +44,7 @@ Invoke-GameServerMonitor                      # één ronde: healthcheck + autom
 Start-GsmScheduler                            # lus: monitor, autosaves, geplande back-ups, logrotatie (Ctrl+C stopt)
 ```
 
-Unturned (één UDP-poort, 27015) met wachtwoord en Steam login token:
+Unturned (twee opeenvolgende UDP-poorten: 27015 voor de serverlijst, 27016 voor het spelverkeer) met wachtwoord en Steam login token:
 
 ```powershell
 New-GameServer -Name vrienden -Game unturned -HostName local `

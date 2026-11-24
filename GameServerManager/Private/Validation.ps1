@@ -1,3 +1,13 @@
+# Profile data can be a hashtable or an object, and most keys are optional. Under StrictMode a missing
+# property is an error, so optional values are read through this helper ($null when missing).
+function Get-GsmOptional {
+    param($Object, [string]$Key)
+    if ($null -eq $Object) { return $null }
+    if ($Object -is [System.Collections.IDictionary]) { return $Object[$Key] }
+    $p = $Object.PSObject.Properties[$Key]
+    if ($p) { $p.Value } else { $null }
+}
+
 $script:RequiredProfileKeys = @('Id', 'DisplayName', 'Image', 'DataPath', 'Ports', 'MinResources', 'ReadyPattern')
 
 function Test-GsmGameProfile {
@@ -15,7 +25,14 @@ function Test-GsmGameProfile {
     foreach ($p in @($GameProfile['Ports'])) {
         if ($null -eq $p) { continue }
         if ($p.Protocol -notin 'tcp', 'udp') { $problems.Add("poort '$($p.Name)': protocol moet tcp of udp zijn") }
-        if ([int]$p.ContainerPort -lt 1 -or [int]$p.DefaultHostPort -lt 1) { $problems.Add("poort '$($p.Name)': ongeldig poortnummer") }
+        $follows = Get-GsmOptional $p 'FollowsPort'
+        if ($follows) {
+            # A port that always sits at another port + Offset (no default of its own).
+            $names = @($GameProfile['Ports'] | Where-Object { $_ -and -not (Get-GsmOptional $_ 'FollowsPort') } | ForEach-Object { $_.Name })
+            if ($follows -notin $names) { $problems.Add("poort '$($p.Name)': FollowsPort '$follows' bestaat niet") }
+            if ([int](Get-GsmOptional $p 'Offset') -lt 1 -or [int]$p.ContainerPort -lt 1) { $problems.Add("poort '$($p.Name)': ongeldig poortnummer of Offset") }
+        }
+        elseif ([int]$p.ContainerPort -lt 1 -or [int](Get-GsmOptional $p 'DefaultHostPort') -lt 1) { $problems.Add("poort '$($p.Name)': ongeldig poortnummer") }
     }
     foreach ($bp in @($GameProfile['BackupPaths'])) {
         if ($null -eq $bp) { continue }
@@ -71,6 +88,9 @@ function Resolve-GsmPortMapping {
         A port the user asked for explicitly must be free, otherwise this throws.
         Without an explicit port, the profile default is used, or the next free port
         within SearchRange when the default is taken (several servers per host).
+        A port with FollowsPort = '<name>' and Offset = n always gets that port's host port + n
+        (Unturned: query port and game traffic port are two consecutive ports), so a free
+        candidate must also leave its followers free.
     .PARAMETER UsedPorts
         Ports already taken on the host, as "tcp/25565" strings (bound ports plus
         ports reserved by other servers of this tool, even stopped ones).
@@ -84,23 +104,36 @@ function Resolve-GsmPortMapping {
     $taken = [System.Collections.Generic.HashSet[string]]::new([string[]]@($UsedPorts))
     $conflicts = [System.Collections.Generic.List[string]]::new()
 
-    $mappings = foreach ($p in $ProfilePorts) {
+    $followers = @($ProfilePorts | Where-Object { Get-GsmOptional $_ 'FollowsPort' })
+    $mappings = foreach ($p in @($ProfilePorts | Where-Object { -not (Get-GsmOptional $_ 'FollowsPort') })) {
         $proto = $p.Protocol.ToLower()
+        $mine = @($followers | Where-Object { (Get-GsmOptional $_ 'FollowsPort') -eq $p.Name })
+        # Free = this port and all ports that follow it.
+        $isFree = {
+            param([int]$Base)
+            if ($taken.Contains("$proto/$Base")) { return $false }
+            foreach ($f in $mine) {
+                $fp = $Base + [int](Get-GsmOptional $f 'Offset')
+                if ($fp -gt 65535 -or $taken.Contains("$($f.Protocol.ToLower())/$fp")) { return $false }
+            }
+            $true
+        }
         if ($Requested.ContainsKey($p.Name)) {
             $port = [int]$Requested[$p.Name]
             if ($port -lt 1 -or $port -gt 65535) {
                 $conflicts.Add("Poort '$($p.Name)': $port is geen geldig poortnummer")
                 continue
             }
-            if ($taken.Contains("$proto/$port")) {
-                $conflicts.Add("Poort '$($p.Name)': $($proto.ToUpper()) $port is al in gebruik")
+            if (-not (& $isFree $port)) {
+                $also = if ($mine.Count) { " (of de poort erna, die het spel ook gebruikt)" } else { '' }
+                $conflicts.Add("Poort '$($p.Name)': $($proto.ToUpper()) $port is al in gebruik$also")
                 continue
             }
         }
         else {
             $port = $null
             for ($candidate = [int]$p.DefaultHostPort; $candidate -lt [int]$p.DefaultHostPort + $SearchRange; $candidate++) {
-                if ($candidate -le 65535 -and -not $taken.Contains("$proto/$candidate")) { $port = $candidate; break }
+                if ($candidate -le 65535 -and (& $isFree $candidate)) { $port = $candidate; break }
             }
             if ($null -eq $port) {
                 $conflicts.Add("Poort '$($p.Name)': geen vrije $($proto.ToUpper())-poort gevonden vanaf $($p.DefaultHostPort)")
@@ -109,9 +142,14 @@ function Resolve-GsmPortMapping {
         }
         $null = $taken.Add("$proto/$port")
         [pscustomobject]@{ Name = $p.Name; HostPort = $port; ContainerPort = [int]$p.ContainerPort; Protocol = $proto }
+        foreach ($f in $mine) {
+            $fp = $port + [int](Get-GsmOptional $f 'Offset'); $fproto = $f.Protocol.ToLower()
+            $null = $taken.Add("$fproto/$fp")
+            [pscustomobject]@{ Name = $f.Name; HostPort = $fp; ContainerPort = [int]$f.ContainerPort; Protocol = $fproto }
+        }
     }
 
-    $unknown = @($Requested.Keys | Where-Object { $_ -notin @($ProfilePorts.Name) })
+    $unknown = @($Requested.Keys | Where-Object { $_ -notin @($ProfilePorts | Where-Object { -not (Get-GsmOptional $_ 'FollowsPort') } | ForEach-Object { $_.Name }) })
     foreach ($u in $unknown) { $conflicts.Add("Onbekende poortnaam '$u' (geldig: $(@($ProfilePorts.Name) -join ', '))") }
 
     if ($conflicts.Count) { throw ($conflicts -join '; ') }

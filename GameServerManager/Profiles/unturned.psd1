@@ -5,7 +5,7 @@
     DisplayName  = 'Unturned'
     # Shown in the web interface when choosing a game.
     Description  = 'Gratis zombie-overlevingsspel op Steam. Spelers hebben Unturned via Steam nodig.'
-    JoinHint     = 'Spelers kiezen Play, dan Connect, en vullen de Server Code in.'
+    JoinHint     = 'Spelers kiezen Play, dan Connect. Op hetzelfde netwerk vullen ze het adres en de poort hieronder in (op de pc van de server zelf: 127.0.0.1); via internet de Server Code (daarvoor is een Steam login token nodig).'
     Image        = 'ich777/steamcmd:unturned'
     DataPath     = '/serverdata/serverfiles'
     Interactive  = $false
@@ -13,7 +13,11 @@
     # Unturned uses one UDP port for players and the Steam query (A2S): verified with a query,
     # and in Internet mode the server only listens on this port (27016 stays unused).
     Ports        = @(
+        # Two consecutive ports (official docs, "Port forwarding"): the first for server list
+        # queries, the second for in-game traffic. Without the second, joining by IP starts and
+        # then ends with "Lost connection to the server".
         @{ Name = 'game'; ContainerPort = 27015; Protocol = 'udp'; DefaultHostPort = 27015 }
+        @{ Name = 'traffic'; ContainerPort = 27016; Protocol = 'udp'; FollowsPort = 'game'; Offset = 1 }
     )
 
     Environment  = @{

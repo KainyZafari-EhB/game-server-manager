@@ -104,6 +104,12 @@ $script:HostScript.StopContainer = {
     }
 }
 
+# $true when the volume already exists (e.g. a server recreated with its kept world).
+$script:HostScript.VolumeExists = {
+    param([string]$Volume)
+    [bool](& docker volume ls --filter "name=^$Volume$" --format '{{.Name}}' 2>&1)
+}
+
 $script:HostScript.RemoveContainer = {
     param([string]$Name, [string]$Volume, [bool]$RemoveVolume)
     $exists = & docker ps -a --filter "name=^$Name$" --format '{{.Names}}' 2>&1
