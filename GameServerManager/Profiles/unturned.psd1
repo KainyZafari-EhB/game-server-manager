@@ -3,6 +3,9 @@
 @{
     Id           = 'unturned'
     DisplayName  = 'Unturned'
+    # Shown in the web interface when choosing a game.
+    Description  = 'Gratis zombie-overlevingsspel op Steam. Spelers hebben Unturned via Steam nodig.'
+    JoinHint     = 'Spelers kiezen Play, dan Connect, en vullen de Server Code in.'
     Image        = 'ich777/steamcmd:unturned'
     DataPath     = '/serverdata/serverfiles'
     Interactive  = $false

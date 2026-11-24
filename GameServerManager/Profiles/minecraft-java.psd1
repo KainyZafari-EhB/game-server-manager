@@ -3,6 +3,9 @@
 @{
     Id           = 'minecraft-java'
     DisplayName  = 'Minecraft (Java Edition)'
+    # Shown in the web interface when choosing a game.
+    Description  = 'Bouwen en overleven in een blokkenwereld. Spelers hebben Minecraft: Java Edition nodig (niet de Bedrock- of console-versie).'
+    JoinHint     = 'Spelers kiezen Multiplayer, dan Direct Connect, en vullen het adres in.'
     Image        = 'itzg/minecraft-server:latest'
     DataPath     = '/data'
     Interactive  = $false

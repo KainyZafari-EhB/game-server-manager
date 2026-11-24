@@ -156,6 +156,15 @@ td.time{white-space:nowrap}.actions{display:flex;flex-wrap:wrap;gap:.35rem}butto
 @media (max-width:700px){main{padding:.5rem}table.cards thead{display:none}table.cards tr{display:block;padding:.6rem 0;border-bottom:1px solid var(--line)}
 table.cards td{display:flex;gap:.6rem;border:0;padding:.2rem .3rem}table.cards td[data-label]::before{content:attr(data-label);min-width:6.5rem;color:var(--muted);font-size:.85rem;font-weight:600}
 nav .user{margin-left:0;width:100%}}
+.lead{font-size:1.02rem;margin:.2rem 0 1rem}.toolbar{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;justify-content:space-between}.toolbar .lead{margin:0}
+a.button{display:inline-block;padding:.45rem .9rem;border-radius:6px;text-decoration:none;font-weight:600}a.button.primary{background:var(--accent);color:#fff}
+.step h2{display:flex;align-items:center;gap:.6rem;font-size:1.15rem;margin:.2rem 0 .6rem}.num{display:inline-flex;align-items:center;justify-content:center;width:1.8rem;height:1.8rem;border-radius:50%;background:var(--accent);color:#fff;font-size:.95rem;flex:none}
+.optional{font-size:.8rem;font-weight:500;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:.05rem .5rem}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:.75rem}.choice{display:flex;flex-direction:column;gap:.25rem;margin:0;padding:.8rem .9rem .8rem 2.4rem;border:2px solid var(--line);border-radius:10px;cursor:pointer;font-weight:400;position:relative}
+.choice input{position:absolute;left:.85rem;top:.95rem;width:auto}.choice-title{font-weight:700}.choice:has(input:checked){border-color:var(--accent);background:var(--bg)}
+details.advanced{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.8rem 1rem;margin:1rem 0}details.advanced summary{cursor:pointer;font-weight:600}details.advanced[open] summary{margin-bottom:.5rem}
+details.danger-zone summary{color:var(--bad)}.summary{font-weight:600}button.big{padding:.6rem 1.2rem;font-size:1.05rem}
+.next{padding:.7rem .9rem;border-radius:8px;margin:0 0 .8rem;border:1px solid;border-left-width:5px}.next.ok{color:var(--ok)}.next.info{color:var(--info)}.next.warn{color:var(--warn)}.next.error{color:var(--bad)}
 pre.console{background:#0b0e11;color:#d1e7d1;padding:.7rem;border-radius:8px;white-space:pre-wrap}.hint{color:var(--muted);font-size:.85rem}
 </style></head><body>$nav<main><h1>$(E $Title)</h1>$flash$Body</main>
 <script>

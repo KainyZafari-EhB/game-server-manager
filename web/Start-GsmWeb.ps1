@@ -101,58 +101,114 @@ Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
             "<tr><td data-label=`"Naam`"><a href=`"/servers/$n`">$(E $s.Name)</a></td><td data-label=`"Game`">$(E $game)</td><td data-label=`"Host`">$(E $s.Host)</td>" +
             "<td data-label=`"Status`">$(Get-GsmBadgeHtml $s.Status)$err</td><td data-label=`"Poorten`">$(E $s.Ports)</td><td>$(Get-GsmServerActionHtml -Name $s.Name -Status $s.Status)</td></tr>"
         }
-        if (-not $rows) { $rows = '<tr><td colspan="6" class="muted">Nog geen servers. <a href="/servers/new">Maak er een aan.</a></td></tr>' }
-        $body = "<section id=`"servers`" data-live><table class=`"cards`"><thead><tr><th>Naam</th><th>Game</th><th>Host</th><th>Status</th><th>Poorten</th><th></th></tr></thead><tbody>$($rows -join '')</tbody></table>" +
+        if (-not $rows) { $rows = '<tr><td colspan="6" class="muted">Je hebt nog geen servers. Klik op <b>Nieuwe server</b> om je eerste server te maken.</td></tr>' }
+        $body = "<div class=`"toolbar`"><p class=`"lead`">Hier zie je al je gameservers. Klik op een naam voor de details en om te zien hoe spelers verbinden.</p><a class=`"button primary`" href=`"/servers/new`">+ Nieuwe server</a></div>" +
+            "<section id=`"servers`" data-live><table class=`"cards`"><thead><tr><th>Naam</th><th>Game</th><th>Host</th><th>Status</th><th>Poorten</th><th></th></tr></thead><tbody>$($rows -join '')</tbody></table>" +
             "<p class=`"hint`">Wordt elke 15 seconden vanzelf bijgewerkt.</p></section>"
         Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title 'Servers' -Body $body -Active '/')
     }
 
     Add-PodeRoute -Method Get -Path '/servers/new' -Authentication Login -ScriptBlock {
         Initialize-GsmWebRequest
+        # Step 1: one clickable card per game. The data-* attributes tell the script which
+        # fields this game needs (password, Steam token) and its default port.
+        $first = $true
         $games = (Get-GameProfile | ForEach-Object {
-            # data-password / data-port: the form shows the password field and default port per game.
             $pw = if ($_.PasswordFile -or $_.PasswordEnv) { '1' } else { '0' }
             $tok = if ($_.LoginTokenFile) { '1' } else { '0' }
             $port = @($_.Ports)[0]
-            "<option value=`"$(E $_.Id)`" data-password=`"$pw`" data-token=`"$tok`" data-port=`"$(E $port.DefaultHostPort)/$(E $port.Protocol)`">$(E $_.DisplayName)</option>"
+            $checked = if ($first) { ' checked' } else { '' }; $first = $false
+            $mem = if ($_.MinResources) { "Minstens $(E $_.MinResources.MemoryGB) GB geheugen &middot; $(E $_.MinResources.DiskGB) GB schijfruimte" } else { '' }
+            @"
+<label class="choice"><input type="radio" name="game" value="$(E $_.Id)"$checked data-name="$(E $_.DisplayName)" data-password="$pw" data-token="$tok" data-port="$(E $port.DefaultHostPort)/$(E $port.Protocol)" data-join="$(E $_.JoinHint)">
+<span class="choice-title">$(E $_.DisplayName)</span><span class="hint">$(E $_.Description)</span><span class="hint">$mem</span></label>
+"@
         }) -join ''
-        $hosts = (Get-GsmHost | ForEach-Object { "<option value=`"$(E $_.Name)`">$(E $_.Name) ($(E $_.Address))</option>" }) -join ''
+        # Only ask "which computer" when there is a choice.
+        $hostList = @(Get-GsmHost)
+        if ($hostList.Count -le 1) {
+            $h0 = $hostList | Select-Object -First 1
+            $hostHtml = "<input type=`"hidden`" name=`"host`" value=`"$(E $h0.Name)`"><p class=`"hint`">De server draait op <b>$(E $h0.Name)</b> ($(E $h0.Address)). Andere computers voeg je toe bij <a href=`"/hosts`">Hosts</a>.</p>"
+        }
+        else {
+            $opts = ($hostList | ForEach-Object { "<option value=`"$(E $_.Name)`">$(E $_.Name) ($(E $_.Address))</option>" }) -join ''
+            $hostHtml = "<label for=`"host`">Op welke computer draait de server?</label><select id=`"host`" name=`"host`">$opts</select><div class=`"hint`">Kies <b>local</b> voor deze computer. Hosts beheer je bij <a href=`"/hosts`">Hosts</a>.</div>"
+        }
         $body = @"
-<section><form method="post" action="/servers">$(Get-GsmCsrfFieldHtml)
+<p class="lead">Maak in drie stappen een server. Alleen stap 1 en 2 zijn nodig; de rest heeft al een goede standaardwaarde.</p>
+<form method="post" action="/servers" id="newServer">$(Get-GsmCsrfFieldHtml)
+
+<section class="step"><h2><span class="num">1</span> Kies een game</h2>
+<div class="choices">$games</div></section>
+
+<section class="step"><h2><span class="num">2</span> Geef de server een naam</h2>
+<label for="name">Naam</label>
+<input id="name" name="name" required pattern="[a-z0-9][a-z0-9\-]{1,30}" placeholder="bijvoorbeeld: survival" autocomplete="off">
+<div class="hint" id="nameCheck">Hiermee herken je de server in de lijst. Gebruik kleine letters, cijfers en streepjes, zoals <code>survival</code> of <code>vrienden-2</code>.</div>
+$hostHtml</section>
+
+<section class="step"><h2><span class="num">3</span> Wie mag er spelen? <span class="optional">optioneel</span></h2>
+<div id="passwordField"><label for="password">Wachtwoord voor spelers</label>
+<input id="password" name="password" type="password" autocomplete="new-password">
+<div class="hint">Laat leeg als iedereen die de server kent mag meedoen.</div></div>
+<p id="noPassword" class="hint">Deze game heeft geen serverwachtwoord: iedereen die het adres kent, kan verbinden.</p>
+<div id="tokenField"><label for="loginToken">Steam login token (GSLT)</label>
+<input id="loginToken" name="loginToken" type="password" autocomplete="off" spellcheck="false" placeholder="Plak hier de token (mag leeg)">
+<div class="hint"><b>Zonder token</b> kunnen alleen spelers op hetzelfde netwerk (dezelfde wifi) verbinden.
+<b>Met token</b> kunnen vrienden overal via internet meedoen. Een token maken is gratis en duurt ongeveer 5 minuten: <a href="/help/gslt" target="_blank">zo doe je dat</a>. Je kunt hem ook later nog instellen.</div></div>
+</section>
+
+<details class="advanced"><summary>Geavanceerde instellingen <span class="hint">(niet nodig: de standaardwaarden werken)</span></summary>
 <div class="grid">
-<div><label for="name">Naam</label><input id="name" name="name" required pattern="[a-z0-9][a-z0-9-]{1,30}" placeholder="survival">
-<div class="hint">Kleine letters, cijfers en '-'</div></div>
-<div><label for="game">Game</label><select id="game" name="game">$games</select></div>
-<div><label for="host">Host</label><select id="host" name="host">$hosts</select></div>
-<div><label for="memory">Geheugen (GB, leeg = minimum)</label><input id="memory" name="memory" type="number" min="1" max="256"></div>
-<div><label for="port">Poort (leeg = automatisch)</label><input id="port" name="port" type="number" min="1" max="65535">
+<div><label for="memory">Geheugen in GB</label><input id="memory" name="memory" type="number" min="1" max="256" placeholder="minimum van de game">
+<div class="hint">Meer geheugen helpt bij veel spelers.</div></div>
+<div><label for="port">Poort</label><input id="port" name="port" type="number" min="1" max="65535" placeholder="automatisch">
 <div class="hint" id="portHint"></div></div>
-<div id="passwordField"><label for="password">Wachtwoord (optioneel)</label><input id="password" name="password" type="password" autocomplete="new-password">
-<div class="hint">Spelers hebben dit nodig om te verbinden.</div></div>
-<div id="tokenField"><label for="loginToken">Steam login token (GSLT)</label><input id="loginToken" name="loginToken" type="password" autocomplete="off" spellcheck="false">
-<div class="hint">Nodig om over het internet te spelen. <a href="https://steamcommunity.com/dev/managegameservers" target="_blank" rel="noopener">Maak er een</a> met App ID <b>304930</b> &middot; <a href="/help/gslt">Uitleg</a></div></div>
-<div><label for="autosave">Autosave (minuten, 0 = uit)</label><input id="autosave" name="autosave" type="number" min="0" value="15"></div>
-<div><label for="backupInterval">Back-up elke (minuten, 0 = uit)</label><input id="backupInterval" name="backupInterval" type="number" min="0" value="360"></div>
-<div><label for="retention">Back-ups bewaren</label><input id="retention" name="retention" type="number" min="1" max="100" value="7"></div>
-</div>
-<p><button class="primary" data-busy="Bezig met installeren...">Installeren</button></p>
-<p class="hint">De eerste keer wordt het image gedownload; dat kan enkele minuten duren.</p>
+<div><label for="autosave">Automatisch opslaan, elke ... minuten</label><input id="autosave" name="autosave" type="number" min="0" value="15">
+<div class="hint">0 = uit. Een save schrijft de wereld naar schijf.</div></div>
+<div><label for="backupInterval">Automatische back-up, elke ... minuten</label><input id="backupInterval" name="backupInterval" type="number" min="0" value="360">
+<div class="hint">360 = elke 6 uur, 0 = uit. Een back-up is een kopie waar je later naar terug kunt.</div></div>
+<div><label for="retention">Aantal back-ups bewaren</label><input id="retention" name="retention" type="number" min="1" max="100" value="7">
+<div class="hint">Oudere back-ups worden automatisch verwijderd.</div></div>
+</div></details>
+
+<section class="step"><h2><span class="num">&#10003;</span> Controleren en aanmaken</h2>
+<p id="summary" class="summary"></p>
+<p class="hint">Na het klikken:</p>
+<ol class="hint"><li>wordt de game gedownload (de eerste keer duurt dat enkele minuten);</li>
+<li>wordt de server gestart;</li>
+<li>ga je naar de pagina van de server. Daar zie je wanneer hij klaar is en hoe spelers verbinden.</li></ol>
+<p><button class="primary big" data-busy="Bezig met aanmaken...">Server aanmaken</button></p>
 <div class="busy-note flash info">De server wordt ge&iuml;nstalleerd en gestart. Laat deze pagina open; je gaat vanzelf verder als het klaar is.</div>
-</form></section>
+</section>
+</form>
 <script>
-// Password only for games that support it; show the default port of the chosen game.
-const game = document.getElementById('game');
-function updateGame() {
-  const o = game.selectedOptions[0];
-  const pw = o.dataset.password === '1';
-  document.getElementById('passwordField').style.display = pw ? '' : 'none';
-  if (!pw) document.getElementById('password').value = '';
-  const tok = o.dataset.token === '1';
-  document.getElementById('tokenField').style.display = tok ? '' : 'none';
-  if (!tok) document.getElementById('loginToken').value = '';
-  document.getElementById('portHint').textContent = 'Standaard ' + o.dataset.port + ', of de eerstvolgende vrije poort';
+// Show only the fields the chosen game needs, check the name while typing and keep the summary up to date.
+const form = document.getElementById('newServer');
+const nameInput = document.getElementById('name');
+const nameCheck = document.getElementById('nameCheck');
+const nameHelp = nameCheck.innerHTML;
+function chosen() { return form.querySelector('input[name=game]:checked'); }
+function show(id, on) { document.getElementById(id).style.display = on ? '' : 'none'; }
+function update() {
+  const g = chosen().dataset;
+  show('passwordField', g.password === '1'); show('noPassword', g.password !== '1');
+  if (g.password !== '1') document.getElementById('password').value = '';
+  show('tokenField', g.token === '1');
+  if (g.token !== '1') document.getElementById('loginToken').value = '';
+  document.getElementById('portHint').textContent = 'Leeg = ' + g.port + ', of de eerstvolgende vrije poort.';
+  const n = nameInput.value;
+  if (!n) { nameCheck.innerHTML = nameHelp; nameCheck.className = 'hint'; }
+  else if (nameInput.checkValidity()) { nameCheck.textContent = 'Goede naam.'; nameCheck.className = 'hint ok'; }
+  else { nameCheck.textContent = 'Nog niet goed: minstens 2 tekens, alleen kleine letters, cijfers en streepjes, en niet beginnen met een streepje.'; nameCheck.className = 'hint bad'; }
+  const pw = document.getElementById('password').value ? 'met wachtwoord' : 'zonder wachtwoord';
+  const tok = g.token === '1' ? (document.getElementById('loginToken').value.trim() ? ', te spelen via internet' : ', alleen op hetzelfde netwerk (geen token)') : '';
+  const who = g.password === '1' ? ', ' + pw : '';
+  document.getElementById('summary').textContent = n
+    ? 'Je maakt een ' + g.name + '-server "' + n + '"' + who + tok + '. ' + g.join
+    : 'Vul eerst bij stap 2 een naam in.';
 }
-game.addEventListener('change', updateGame); updateGame();
+form.addEventListener('input', update); form.addEventListener('change', update); update();
 </script>
 "@
         Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title 'Nieuwe server' -Body $body -Active '/servers/new')
@@ -181,7 +237,22 @@ game.addEventListener('change', updateGame); updateGame();
         $n = [uri]::EscapeDataString($name)
         $gameNames = Get-GsmGameNameMap
         $game = if ($gameNames.ContainsKey($s.Game)) { $gameNames[$s.Game] } else { $s.Game }
-        $health = try { $h = Test-GameServerHealth -Name $name; "Draait: $(if ($h.Running) {'ja'} else {'nee'}) &middot; Klaar: $(if ($h.Ready) {'ja'} else {'nee'})" } catch { "<span class=`"bad`">$(E $_.Exception.Message)</span>" }
+        $h = $null
+        $health = try { $h = Test-GameServerHealth -Name $name; if ($h.Ready) { '<span class="ok">ja</span>' } elseif ($h.Running) { 'nog niet, de server start op' } else { 'nee, de server staat uit' } } catch { "<span class=`"bad`">$(E $_.Exception.Message)</span>" }
+        # "What now?": one sentence that tells the user the next step for the current state.
+        $next = switch ($s.Status) {
+            { $_ -in 'Running', 'Recovered' } {
+                if ($h -and $h.Ready) { @('ok', 'De server is klaar. Geef je spelers de gegevens onder <b>Verbinden</b> hieronder.') }
+                else { @('info', 'De server start op. Dit duurt meestal 1 tot 3 minuten (de eerste keer langer). Deze pagina werkt zichzelf bij; je hoeft niets te doen.') }
+                break
+            }
+            'Stopped' { @('info', 'De server staat uit. Klik op <b>Start</b> om hem aan te zetten.'); break }
+            { $_ -in 'Crashed', 'GaveUp' } { @('error', 'De server is door een fout gestopt. Kijk bij <b>Recente gebeurtenissen</b> onderaan wat er misging en klik daarna op <b>Start</b>.'); break }
+            'Missing' { @('error', 'De container van deze server ontbreekt. Verwijder de server onderaan (de wereld kan bewaard blijven) en maak hem opnieuw aan.'); break }
+            'Unknown' { @('warn', 'De computer waarop deze server draait is niet bereikbaar. Controleer of hij aanstaat, bij <a href="/hosts">Hosts</a>.'); break }
+            default { $null }
+        }
+        $nextHtml = if ($next) { "<div class=`"next $($next[0])`"><b>Wat nu?</b> $($next[1])</div>" } else { '' }
         $join = try { Get-GameServerJoinInfo -Name $name } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message; $null }
         $joinHtml = ''
         if ($join) {
@@ -213,7 +284,8 @@ game.addEventListener('change', updateGame); updateGame();
 </form>
 "@
             }
-            $joinHtml = "<section id=`"join`"><h2>Verbinden</h2><div id=`"joininfo`" data-live><table>$($rows -join '')</table>$notes</div>$tokenForm</section>"
+            $joinIntro = if ($gp.JoinHint) { "<p class=`"hint`">Zo komen spelers op je server. $(E $gp.JoinHint)</p>" } else { '' }
+            $joinHtml = "<section id=`"join`"><h2>Verbinden</h2>$joinIntro<div id=`"joininfo`" data-live><table>$($rows -join '')</table>$notes</div>$tokenForm</section>"
         }
         $backups = try { @(Get-GameServerBackup -Name $name) } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message; @() }
         $brows = foreach ($b in $backups) {
@@ -221,28 +293,33 @@ game.addEventListener('change', updateGame); updateGame();
             "<tr><td data-label=`"Gemaakt`">$(E $b.CreatedAt.ToString('yyyy-MM-dd HH:mm:ss'))</td><td data-label=`"Soort`">$(E $b.Label)</td><td data-label=`"Grootte`">$(E $b.SizeMB) MB</td><td>$restore</td></tr>"
         }
         if (-not $brows) { $brows = '<tr><td colspan="4" class="muted">Nog geen back-ups.</td></tr>' }
-        $logs = @(Get-GsmLog -Server $name -Since (Get-Date).AddDays(-2) -First 15)
+        $logs = @(Get-GsmLog -Server $name -Since (Get-Date).AddDays(-2) -First 6)
         $lrows = foreach ($l in $logs) {
             "<tr class=`"$(Get-GsmLevelClass $l.level)`"><td class=`"time`" data-label=`"Tijd`">$(E ([datetime]$l.timestamp).ToString('dd/MM HH:mm:ss'))</td><td data-label=`"Niveau`">$(E $l.level)</td><td data-label=`"Gebruiker`">$(E $l.user)</td><td data-label=`"Bericht`">$(E $l.message)</td></tr>"
         }
         $body = @"
-<section id="status" data-live><table>
+<section id="status" data-live>$nextHtml<table>
 <tr><th>Status</th><td>$(Get-GsmBadgeHtml $s.Status)$(if ($s.Error) { "<div class=`"hint bad`">$(E $s.Error)</div>" })</td></tr>
+<tr><th>Klaar voor spelers</th><td>$health</td></tr>
 <tr><th>Game</th><td>$(E $game)</td></tr><tr><th>Host</th><td>$(E $s.Host)</td></tr>
-<tr><th>Poorten</th><td>$(E $s.Ports)</td></tr><tr><th>Healthcheck</th><td>$health</td></tr>
+<tr><th>Poorten</th><td>$(E $s.Ports)</td></tr>
 </table>
 <p>$(Get-GsmServerActionHtml -Name $name -Status $s.Status -Detail)</p></section>
 $joinHtml
-<section><h2>Console</h2>
+<section><h2>Back-ups</h2>
+<p class="hint">Een back-up is een kopie van de wereld. Ging er iets mis (iets kapot, verkeerd veranderd)? Klik dan bij een back-up op <b>Herstellen</b> om terug te gaan naar dat moment. Er wordt automatisch een back-up gemaakt; met de knop <b>Back-up</b> bovenaan maak je er zelf een.</p>
+<table class="cards"><thead><tr><th>Gemaakt</th><th>Soort</th><th>Grootte</th><th></th></tr></thead><tbody>$($brows -join '')</tbody></table></section>
+<details class="advanced"><summary>Console <span class="hint">(voor gevorderden: commando's naar de server sturen)</span></summary>
 <form method="post" action="/servers/$n/console">$(Get-GsmCsrfFieldHtml)<label for="command">Commando</label>
-<input id="command" name="command" placeholder="say Hallo iedereen" required> <button data-busy="Versturen...">Versturen</button></form></section>
-<section><h2>Back-ups</h2><table class="cards"><thead><tr><th>Gemaakt</th><th>Soort</th><th>Grootte</th><th></th></tr></thead><tbody>$($brows -join '')</tbody></table></section>
-<section><h2>Recente logs</h2><table class="cards"><tbody>$($lrows -join '')</tbody></table><p><a href="/logs?server=$n">Alle logs van deze server</a></p></section>
-<section><h2>Verwijderen</h2>
+<input id="command" name="command" placeholder="say Hallo iedereen" required> <button data-busy="Versturen...">Versturen</button>
+<div class="hint">Bijvoorbeeld <code>say Hallo iedereen</code> om een bericht in de chat te zetten. Het antwoord van de server verschijnt hierboven.</div></form></details>
+<section><h2>Recente gebeurtenissen</h2><p class="hint">Wat er de laatste tijd met deze server gebeurde, en door wie.</p>
+<table class="cards"><tbody>$($lrows -join '')</tbody></table><p><a href="/logs?server=$n">Alles bekijken</a></p></section>
+<details class="advanced danger-zone"><summary>Server verwijderen</summary>
 <form method="post" action="/servers/$n/remove" onsubmit="return confirm('Server $(E $name) verwijderen?')">$(Get-GsmCsrfFieldHtml)
-<label><input type="checkbox" name="keepData" value="1" checked> Wereld-data behouden</label>
+<label><input type="checkbox" name="keepData" value="1" checked> Wereld bewaren (dan kun je later een server met dezelfde naam maken en verder spelen)</label>
 <label><input type="checkbox" name="removeBackups" value="1"> Ook de back-ups verwijderen</label>
-<p><button class="danger" data-busy="Verwijderen...">Server verwijderen</button></p></form></section>
+<p><button class="danger" data-busy="Verwijderen...">Server verwijderen</button></p></form></details>
 "@
         Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title "Server $name" -Body $body)
     }
