@@ -147,3 +147,66 @@ Describe 'Port check before starting' {
         @(Get-GsmPortUser -Port $port) | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Page helpers that use Pode' {
+    BeforeAll {
+        # Stand-ins for Pode's flash messages and the current request.
+        $global:TestFlash = @{}
+        function global:Add-PodeFlashMessage { param($Name, $Message) if (-not $global:TestFlash[$Name]) { $global:TestFlash[$Name] = [System.Collections.Generic.List[string]]::new() }; $global:TestFlash[$Name].Add($Message) }
+        function global:Get-PodeFlashMessage { param($Name) $m = $global:TestFlash[$Name]; $global:TestFlash.Remove($Name); if ($m) { @($m) } }
+    }
+    AfterAll {
+        Remove-Item function:global:Add-PodeFlashMessage, function:global:Get-PodeFlashMessage -ErrorAction SilentlyContinue
+        Remove-Variable -Name TestFlash, WebEvent -Scope Global -ErrorAction SilentlyContinue
+    }
+    BeforeEach { $global:TestFlash = @{}; $global:WebEvent = $null }
+
+    It 'colours every status' -TestCases @(
+        @{ S = 'Running'; C = 'ok' }, @{ S = 'Healthy'; C = 'ok' }, @{ S = 'Recovered'; C = 'info' }, @{ S = 'Starting'; C = 'info' }
+        @{ S = 'Stopped'; C = 'muted' }, @{ S = 'Unknown'; C = 'warn' }, @{ S = 'NotReady'; C = 'warn' }
+        @{ S = 'Crashed'; C = 'bad' }, @{ S = 'Missing'; C = 'bad' }, @{ S = 'GaveUp'; C = 'bad' }
+    ) {
+        Get-GsmStatusClass $S | Should -Be $C
+    }
+
+    It 'puts the CSRF token in a hidden field' {
+        Get-GsmCsrfFieldHtml | Should -Be '<input type="hidden" name="pode.csrf" value="test-token">'
+    }
+
+    It 'turns a successful action into a green message and returns its result' {
+        Invoke-GsmWebAction -Success 'Gelukt.' -ScriptBlock { 42 } | Should -Be 42
+        $global:TestFlash['info'] | Should -Be @('Gelukt.')
+    }
+
+    It 'turns a failing action into a red message with the cmdlet''s own reason' {
+        Invoke-GsmWebAction -Success 'Gelukt.' -ScriptBlock { throw 'Onvoldoende RAM: 2 GB vrij, 4 GB nodig' } | Should -BeNullOrEmpty
+        $global:TestFlash['error'] | Should -Be @('Onvoldoende RAM: 2 GB vrij, 4 GB nodig')
+        $global:TestFlash['info'] | Should -BeNullOrEmpty
+    }
+
+    It 'records the logged-in user as the audit user of the request' {
+        $global:WebEvent = @{ Auth = @{ User = @{ Name = 'docent' } } }
+        Initialize-GsmWebRequest
+        InModuleScope GameServerManager { Get-GsmAuditUser } | Should -Be 'docent'
+        Set-GsmAuditUser -UserName $null
+    }
+
+    It 'builds a page: title, menu with the active item, the user, and encoded messages' {
+        $global:WebEvent = @{ Auth = @{ User = @{ Name = 'kz<b>' } } }
+        Add-PodeFlashMessage -Name 'error' -Message 'Fout <script>'
+        Add-PodeFlashMessage -Name 'console' -Message '> list'
+        $page = ConvertTo-GsmPage -Title 'Hosts' -Body '<p>inhoud</p>' -Active '/hosts'
+        $page | Should -BeLike '<!doctype html>*<title>Hosts - Game Server Manager</title>*'
+        $page | Should -BeLike '*<a href="/hosts" class="active">Hosts</a>*'
+        $page | Should -BeLike '*kz&lt;b&gt;*Afmelden*'
+        $page | Should -BeLike '*<div class="flash error">Fout &lt;script&gt;</div>*'
+        $page | Should -BeLike '*<pre class="console">&gt; list</pre>*'
+        $page | Should -BeLike '*<p>inhoud</p>*'
+        $page | Should -BeLike '*prefers-color-scheme: dark*'
+    }
+
+    It 'shows no menu on the login page (nobody logged in)' {
+        $page = ConvertTo-GsmPage -Title 'Aanmelden'
+        $page | Should -Not -BeLike '*<nav>*'
+    }
+}
