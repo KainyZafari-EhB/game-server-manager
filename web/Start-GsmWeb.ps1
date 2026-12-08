@@ -331,6 +331,12 @@ form.addEventListener('input', update); form.addEventListener('change', update);
                 "Spelers vind je met <b>Wie is online?</b>; een deel van de naam is genoeg.</p>$answer$notRunning$cheatsHtml" +
                 (Get-GsmActionHtml -Name $name -Actions $acts -Catalogs $catalogs -Running $isRunning) + '</section>'
         }
+        # Whitelist ("Wie mag erop?"), for games that have one (Minecraft).
+        $whitelistHtml = ''
+        if ((Get-GameProfile -Id $s.Game).PSObject.Properties['Whitelist']) {
+            $wl = try { Get-GameServerWhitelist -Name $name -WarningAction SilentlyContinue } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message; $null }
+            if ($wl) { $whitelistHtml = Get-GsmWhitelistHtml -Name $name -Whitelist $wl -Running ($s.Status -in 'Running', 'Recovered') }
+        }
         $backups = try { @(Get-GameServerBackup -Name $name) } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message; @() }
         $brows = foreach ($b in $backups) {
             $restore = "<form method=`"post`" action=`"/servers/$n/restore`" class=`"inline`" onsubmit=`"return confirm('De huidige wereld wordt vervangen door deze back-up. Doorgaan?')`">$(Get-GsmCsrfFieldHtml)<input type=`"hidden`" name=`"backup`" value=`"$(E $b.Name)`"><button data-busy=`"Herstellen...`">Herstellen</button></form>"
@@ -350,6 +356,7 @@ form.addEventListener('input', update); form.addEventListener('change', update);
 </table>
 <p>$(Get-GsmServerActionHtml -Name $name -Status $s.Status -Detail)</p></section>
 $joinHtml
+$whitelistHtml
 $actionsHtml
 <section><h2>Back-ups</h2>
 <p class="hint">Een back-up is een kopie van de wereld. Ging er iets mis (iets kapot, verkeerd veranderd)? Klik dan bij een back-up op <b>Herstellen</b> om terug te gaan naar dat moment. Er wordt automatisch een back-up gemaakt; met de knop <b>Back-up</b> bovenaan maak je er zelf een.</p>
@@ -450,6 +457,20 @@ $actionsHtml
         }
         catch { Add-PodeFlashMessage -Name 'actionerror' -Message $_.Exception.Message }
         Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))#acties"
+    }
+
+    Add-PodeRoute -Method Post -Path '/servers/:name/whitelist' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $name = $WebEvent.Parameters['name']
+        $player = "$($WebEvent.Data['player'])".Trim()
+        switch ("$($WebEvent.Data['op'])") {
+            'add' { Invoke-GsmWebAction -Success "'$player' staat op de whitelist." -ScriptBlock { Add-GameServerWhitelist -Name $name -Player $player } | Out-Null }
+            'remove' { Invoke-GsmWebAction -Success "'$player' is van de whitelist gehaald." -ScriptBlock { Remove-GameServerWhitelist -Name $name -Player $player } | Out-Null }
+            'on' { Invoke-GsmWebAction -Success 'Whitelist staat aan: alleen spelers op de lijst kunnen erop.' -ScriptBlock { Set-GameServerWhitelist -Name $name -Enabled $true } | Out-Null }
+            'off' { Invoke-GsmWebAction -Success 'Whitelist staat uit: iedereen met het adres kan erop.' -ScriptBlock { Set-GameServerWhitelist -Name $name -Enabled $false } | Out-Null }
+            default { Add-PodeFlashMessage -Name 'error' -Message 'Onbekende whitelist-actie.' }
+        }
+        Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))#whitelist"
     }
 
     Add-PodeRoute -Method Post -Path '/servers/:name/cheats' -Authentication Login -ScriptBlock {

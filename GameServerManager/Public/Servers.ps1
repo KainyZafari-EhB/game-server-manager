@@ -49,7 +49,7 @@ function New-GameServer {
             throw "Ongeldig wachtwoord: gebruik 1-64 tekens zonder spaties of aanhalingstekens."
         }
         if (-not $hasPasswordFile -and -not $hasPasswordEnv) {
-            throw "Game '$Game' ondersteunt geen serverwachtwoord (Minecraft: gebruik een whitelist)."
+            throw "Game '$Game' ondersteunt geen serverwachtwoord. Gebruik de whitelist: Add-GameServerWhitelist -Name $Name -Player <speler>."
         }
     }
     $plainToken = $null

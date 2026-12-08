@@ -104,6 +104,17 @@ $script:HostScript.StopContainer = {
     }
 }
 
+# Contents of one file in a server's volume (read-only), or $null when it does not exist.
+# Path comes from the game profile, never from user input.
+$script:HostScript.ReadVolumeFile = {
+    param([string]$Volume, [string]$Path, [string]$HelperImage)
+    $out = & docker run --rm -v ($Volume + ':/data:ro') -e ('P=' + $Path) $HelperImage sh -c 'set -f; if [ -f /data/$P ]; then cat /data/$P; else echo __GSM_NO_FILE__; fi' 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Bestand lezen mislukt: $(($out | Out-String).Trim())" }
+    $text = ($out | ForEach-Object { "$_" }) -join [Environment]::NewLine
+    if ($text.Trim() -eq '__GSM_NO_FILE__') { return $null }
+    $text
+}
+
 # $true when the volume already exists (e.g. a server recreated with its kept world).
 $script:HostScript.VolumeExists = {
     param([string]$Volume)

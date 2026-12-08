@@ -210,3 +210,35 @@ Describe 'Page helpers that use Pode' {
         $page | Should -Not -BeLike '*<nav>*'
     }
 }
+
+Describe 'Whitelist section' {
+    It 'shows on, the players with a remove button each, and an add form' {
+        $html = Get-GsmWhitelistHtml -Name 'survival' -Whitelist ([pscustomobject]@{ Enabled = $true; Players = @('Alex', 'Notch') }) -Running $true
+        $html | Should -BeLike '*<span class="badge ok">Aan</span>*'
+        $html | Should -BeLike '*value="off"*Whitelist uitzetten*'
+        ([regex]::Matches($html, 'value="remove"')).Count | Should -Be 2
+        $html | Should -BeLike '*name="player" value="Notch"*'
+        $html | Should -BeLike '*action="/servers/survival/whitelist"*'
+        $html.Contains('pattern="[A-Za-z0-9_]{3,16}"') | Should -BeTrue
+        $html | Should -BeLike '*name="pode.csrf"*'
+        $html | Should -Not -BeLike '*disabled*'
+    }
+    It 'offers to turn it on when it is off, and says nobody is on the list' {
+        $html = Get-GsmWhitelistHtml -Name 'survival' -Whitelist ([pscustomobject]@{ Enabled = $false; Players = @() }) -Running $true
+        $html | Should -BeLike '*badge warn">Uit*Iedereen die het adres kent*'
+        $html | Should -BeLike '*value="on" class="primary"*Whitelist aanzetten*'
+        $html | Should -BeLike '*Nog niemand op de lijst.*'
+    }
+    It 'shows the list but disables changes while the server is stopped' {
+        $html = Get-GsmWhitelistHtml -Name 'survival' -Whitelist ([pscustomobject]@{ Enabled = $null; Players = @('Notch') }) -Running $false
+        $html | Should -BeLike '*Onbekend*nog nooit gestart*'
+        $html | Should -BeLike '*De server staat uit.*'
+        $html | Should -BeLike '*Notch*'
+        ([regex]::Matches($html, ' disabled')).Count | Should -Be 4   # toggle, remove, input, add
+    }
+    It 'encodes player names' {
+        $html = Get-GsmWhitelistHtml -Name 'survival' -Whitelist ([pscustomobject]@{ Enabled = $true; Players = @('<b>x') }) -Running $true
+        $html | Should -Not -BeLike '*<b>x*'
+        $html | Should -BeLike '*&lt;b&gt;x*'
+    }
+}

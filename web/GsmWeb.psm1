@@ -255,7 +255,7 @@ details.danger-zone summary{color:var(--bad)}.summary{font-weight:600}button.big
 .next{padding:.7rem .9rem;border-radius:8px;margin:0 0 .8rem;border:1px solid;border-left-width:5px}.next.ok{color:var(--ok)}.next.info{color:var(--info)}.next.warn{color:var(--warn)}.next.error{color:var(--bad)}
 .action-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.75rem}.action-card{border:1px solid var(--line);border-radius:10px;padding:.7rem .8rem;background:var(--bg)}
 .action-card fieldset{border:0;padding:0;margin:0;min-width:0}.action-card label{font-size:.85rem;margin:.4rem 0 .15rem}.action-card input,.action-card select{background:var(--card);max-width:none}.action-card button{margin-top:.6rem}
-.action-title{font-weight:700}fieldset:disabled{opacity:.55}details.action-group{margin:.9rem 0}details.action-group>summary{cursor:pointer;font-weight:700;margin-bottom:.5rem}.cheats{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;padding:.6rem .8rem;border:1px dashed var(--line);border-radius:8px}
+.action-title{font-weight:700}fieldset:disabled{opacity:.55}details.action-group{margin:.9rem 0}details.action-group>summary{cursor:pointer;font-weight:700;margin-bottom:.5rem}ul.players{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:.4rem}ul.players li{border:1px solid var(--line);border-radius:999px;padding:.15rem .3rem .15rem .7rem;display:flex;align-items:center;gap:.3rem}.cheats{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;padding:.6rem .8rem;border:1px dashed var(--line);border-radius:8px}
 pre.console{background:#0b0e11;color:#d1e7d1;padding:.7rem;border-radius:8px;white-space:pre-wrap}.hint{color:var(--muted);font-size:.85rem}
 </style></head><body>$nav<main><h1>$(E $Title)</h1>$flash$Body</main>
 <script>
@@ -284,6 +284,40 @@ setInterval(async () => {
   } catch (err) { /* offline: try again next time */ }
 }, 15000);
 </script></body></html>
+"@
+}
+
+function Get-GsmWhitelistHtml {
+    <#
+    .SYNOPSIS
+        The "Wie mag erop?" section of a server page: whitelist on/off and the players on it.
+    #>
+    param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)]$Whitelist, [bool]$Running)
+    $n = [uri]::EscapeDataString($Name)
+    $csrf = Get-GsmCsrfFieldHtml
+    $state = switch ($Whitelist.Enabled) {
+        $true { '<span class="badge ok">Aan</span> Alleen spelers op de lijst kunnen erop.' }
+        $false { '<span class="badge warn">Uit</span> Iedereen die het adres kent, kan erop.' }
+        default { '<span class="badge muted">Onbekend</span> De server is nog nooit gestart.' }
+    }
+    $disabled = if ($Running) { '' } else { ' disabled' }
+    $toggle = if ($Whitelist.Enabled -eq $true) { "<button name=`"op`" value=`"off`"$disabled data-busy=`"Uitzetten...`">Whitelist uitzetten</button>" }
+              else { "<button name=`"op`" value=`"on`" class=`"primary`"$disabled data-busy=`"Aanzetten...`">Whitelist aanzetten</button>" }
+    $rows = foreach ($p in @($Whitelist.Players)) {
+        $remove = "<form method=`"post`" action=`"/servers/$n/whitelist`" class=`"inline`">$csrf<input type=`"hidden`" name=`"player`" value=`"$(E $p)`">" +
+            "<button name=`"op`" value=`"remove`" class=`"link`"$disabled>Verwijderen</button></form>"
+        "<li><span>$(E $p)</span> $remove</li>"
+    }
+    $list = if ($rows) { "<ul class=`"players`">$($rows -join '')</ul>" } else { '<p class="muted">Nog niemand op de lijst.</p>' }
+    $note = if ($Running) { '' } else { '<div class="next info"><b>De server staat uit.</b> Je ziet de lijst wel, maar aanpassen kan pas als hij draait (Minecraft zoekt de naam op).</div>' }
+    @"
+<section id="whitelist"><h2>Wie mag erop?</h2>
+<p class="hint">Minecraft heeft geen serverwachtwoord. Zet de whitelist aan en voeg de Minecraft-namen van je spelers toe: dan kan niemand anders erop.</p>$note
+<form method="post" action="/servers/$n/whitelist" class="cheats">$csrf<span><b>Whitelist</b> $state</span>$toggle</form>
+$list
+<form method="post" action="/servers/$n/whitelist">$csrf<label for="wl-player">Speler toevoegen</label>
+<input id="wl-player" name="player" placeholder="Minecraft-naam" pattern="[A-Za-z0-9_]{3,16}" maxlength="16" required title="3 tot 16 letters, cijfers of _"$disabled>
+<button name="op" value="add"$disabled data-busy="Toevoegen...">Toevoegen</button></form></section>
 "@
 }
 

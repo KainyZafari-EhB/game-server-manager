@@ -22,8 +22,24 @@
     # Heap size passed to the JVM, filled with the server's memory in GB.
     MemoryEnv    = @{ Name = 'MEMORY'; Format = '{0}G' }
 
-    # Minecraft has no join password (use a whitelist instead).
+    # Minecraft has no join password; the whitelist below decides who may join.
     PasswordEnv  = $null
+
+    # Whitelist (verified on a real server, also that it survives a restart): on/off and the
+    # list are read from the files in the volume, so they show also while the server is
+    # stopped. Changes go through the console, because Minecraft looks the name up at Mojang.
+    Whitelist    = @{
+        StateFile         = 'server.properties'
+        StateKey          = 'white-list'
+        ListFile          = 'whitelist.json'
+        PlayerNamePattern = '^[A-Za-z0-9_]{3,16}$'
+        On                = 'whitelist on'
+        Off               = 'whitelist off'
+        Add               = 'whitelist add {0}'
+        Remove            = 'whitelist remove {0}'
+        # e.g. "That player does not exist"
+        ErrorPattern      = 'does not exist|Unknown|Incorrect'
+    }
 
     MinResources = @{ MemoryGB = 2; CpuCores = 1; DiskGB = 5 }
 
