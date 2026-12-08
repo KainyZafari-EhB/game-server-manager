@@ -31,7 +31,8 @@ function ConvertFrom-GsmBackupListing {
             Name       = $file
             CreatedAt  = [datetime]::ParseExact($Matches.ts, 'yyyyMMdd-HHmmss', [cultureinfo]::InvariantCulture)
             Label      = $label
-            SizeMB     = [math]::Round([long]$size / 1MB, 1)
+            # Two decimals: a fresh Unturned world is ~17 KB and would otherwise show as "0 MB".
+            SizeMB     = [math]::Round([long]$size / 1MB, 2)
         }
     }
     @($items | Sort-Object CreatedAt, Name -Descending)

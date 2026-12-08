@@ -82,6 +82,11 @@ Describe 'Backup helpers' {
         $list[1].SizeMB | Should -Be 2
     }
 
+    It 'does not show a small back-up as 0 MB (a fresh Unturned world is about 17 KB)' {
+        $list = InModuleScope GameServerManager { ConvertFrom-GsmBackupListing -Server 'ut' -Lines @('ut-20261101-100000-manual.tar.gz 17834') }
+        $list[0].SizeMB | Should -Be 0.02
+    }
+
     It 'keeps the newest N backups' {
         $prune = InModuleScope GameServerManager {
             $b = ConvertFrom-GsmBackupListing -Server 'mc' -Lines @(
