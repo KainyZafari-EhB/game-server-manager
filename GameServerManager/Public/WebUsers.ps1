@@ -75,6 +75,12 @@ function Get-GsmWebUser {
 }
 
 function Remove-GsmWebUser {
+    <#
+    .SYNOPSIS
+        Removes a user of the web interface (asks for confirmation).
+    .EXAMPLE
+        Remove-GsmWebUser -UserName tester
+    #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param([Parameter(Mandatory)][string]$UserName)
     $users = @(Get-GsmWebUserStore)
