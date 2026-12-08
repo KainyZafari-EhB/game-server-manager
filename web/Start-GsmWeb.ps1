@@ -10,8 +10,8 @@
     log rotation, daily report) every HealthCheckIntervalSeconds.
 .EXAMPLE
     Set-GsmWebUser -UserName kainy -Password (Read-Host -AsSecureString 'Wachtwoord')
-    ./web/Start-GsmWeb.ps1                 # http://localhost:8080
-    ./web/Start-GsmWeb.ps1 -Address 0.0.0.0 -Port 8080   # reachable from other devices
+    ./web/Start-GsmWeb.ps1                 # http://localhost:8765
+    ./web/Start-GsmWeb.ps1 -Address 0.0.0.0 -Port 8765   # reachable from other devices
 #>
 # The browser sends the login and server passwords as plain form fields; they are turned into a
 # SecureString straight away and never stored or logged.
@@ -37,6 +37,14 @@ $settings = Get-GsmSetting
 if (-not $Address) { $Address = $settings.Web.Address }
 if (-not $Port) { $Port = $settings.Web.Port }
 $interval = [math]::Max(10, [int]$settings.HealthCheckIntervalSeconds)
+
+# Stop with a clear message when another program already uses the port (also on IPv6 only).
+Import-Module $webModulePath -Force
+$busy = @(Get-GsmPortUser -Port $Port)
+if ($busy.Count) {
+    throw "Poort $Port is al in gebruik door een ander programma (op $($busy -join ' en ')). " +
+          "Kies een andere poort, bv. ./web/Start-GsmWeb.ps1 -Port $($Port + 1), of pas Web.Port aan in $(Join-Path (Initialize-GsmConfig) 'settings.json')."
+}
 
 # Session secret: generated once, kept in the config folder (outside the repository).
 $secretFile = Join-Path (Initialize-GsmConfig) 'web-secret.txt'

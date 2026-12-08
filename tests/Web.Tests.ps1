@@ -122,3 +122,28 @@ Describe 'Action buttons' {
         $off | Should -BeLike '*<button title="Maak het dag" data-busy="Bezig..." disabled>Dag</button>*'
     }
 }
+
+Describe 'Port check before starting' {
+    It 'finds a program that listens only on IPv6 localhost (like Steam on 8080)' {
+        $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::IPv6Loopback, 0)
+        $l.Start()
+        try {
+            $port = $l.LocalEndpoint.Port
+            @(Get-GsmPortUser -Port $port) | Should -Be @('::1')
+        }
+        finally { $l.Stop() }
+    }
+
+    It 'finds a program on IPv4 localhost' {
+        $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        $l.Start()
+        try { @(Get-GsmPortUser -Port $l.LocalEndpoint.Port) | Should -Contain '127.0.0.1' }
+        finally { $l.Stop() }
+    }
+
+    It 'returns nothing for a free port' {
+        $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        $l.Start(); $port = $l.LocalEndpoint.Port; $l.Stop()
+        @(Get-GsmPortUser -Port $port) | Should -BeNullOrEmpty
+    }
+}

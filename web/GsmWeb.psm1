@@ -180,6 +180,24 @@ function Get-GsmActionHtml {
     ($html -join '') + ($lists -join '')
 }
 
+function Get-GsmPortUser {
+    <#
+    .SYNOPSIS
+        Which local addresses already answer on a TCP port (127.0.0.1 and ::1), before the web
+        interface starts. Another program on ::1 (e.g. Steam on 8080) would otherwise catch
+        "localhost" in the browser and show its own 404 page.
+    #>
+    param([Parameter(Mandatory)][int]$Port, [int]$TimeoutMilliseconds = 300)
+    foreach ($ip in [System.Net.IPAddress]::Loopback, [System.Net.IPAddress]::IPv6Loopback) {
+        $client = [System.Net.Sockets.TcpClient]::new($ip.AddressFamily)
+        try {
+            if ($client.ConnectAsync($ip, $Port).Wait($TimeoutMilliseconds) -and $client.Connected) { "$ip" }
+        }
+        catch { Write-Verbose "$ip niet bereikbaar op $Port" }
+        finally { $client.Dispose() }
+    }
+}
+
 function ConvertTo-GsmPage {
     param([Parameter(Mandatory)][string]$Title, [string]$Body = '', [string]$Active = '')
     $user = if ($WebEvent.Auth -and $WebEvent.Auth.User) { $WebEvent.Auth.User.Name } else { $null }

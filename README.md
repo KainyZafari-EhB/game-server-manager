@@ -81,7 +81,7 @@ Webinterface en rapporten:
 
 ```powershell
 Set-GsmWebUser -UserName kainy -Password (Read-Host -AsSecureString 'Wachtwoord')   # eenmalig
-./web/Start-GsmWeb.ps1                     # http://localhost:8080, draait ook de scheduler
+./web/Start-GsmWeb.ps1                     # http://localhost:8765, draait ook de scheduler
 ./web/Start-GsmWeb.ps1 -Address 0.0.0.0    # bereikbaar vanaf andere apparaten in het netwerk
 
 New-GsmReport                              # HTML-rapport per host van vandaag (de scheduler maakt elke dag dat van gisteren)

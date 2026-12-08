@@ -30,7 +30,7 @@ Describe 'Get-GsmSetting' {
         $s.LogLevel | Should -Be 'WARNING'
         $s.Restart.MaxAttempts | Should -Be 5
         $s.Restart.WindowMinutes | Should -Be 30
-        $s.Web.Port | Should -Be 8080
+        $s.Web.Port | Should -Be 8765
     }
 
     It 'gives a clear error for a broken settings file' {

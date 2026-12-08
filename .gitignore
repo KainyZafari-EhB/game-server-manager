@@ -5,3 +5,6 @@ servers/
 logs/
 *.jsonl
 testResults.xml
+users.json
+web-secret.txt
+cache/
