@@ -6,6 +6,9 @@
     # Shown in the web interface when choosing a game.
     Description  = 'Bouwen en overleven in een blokkenwereld. Spelers hebben Minecraft: Java Edition nodig (niet de Bedrock- of console-versie).'
     JoinHint     = 'Spelers kiezen Multiplayer, dan Direct Connect, en vullen het adres in.'
+    # How to let friends join over the internet (Minecraft has no Server Code): docs/<file>,
+    # also shown as a help page in the web interface.
+    InternetGuide = 'minecraft-internet.md'
     Image        = 'itzg/minecraft-server:latest'
     DataPath     = '/data'
     Interactive  = $false

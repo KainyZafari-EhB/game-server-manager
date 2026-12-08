@@ -276,6 +276,9 @@ form.addEventListener('input', update); form.addEventListener('change', update);
             }
             $rows += "<tr><th>Wachtwoord</th><td>$(if ($join.PasswordRequired) { 'ja' } else { 'nee' })</td></tr>"
             $gp = Get-GameProfile -Id $s.Game
+            if ($gp.PSObject.Properties['InternetGuide'] -and $gp.InternetGuide) {
+                $rows += "<tr><th>Via internet</th><td>Vrienden buiten je netwerk kunnen meedoen via Tailscale, port forwarding of een tunnel. <a href=`"/help/internet/$(E $s.Game)`">Zo doe je dat</a></td></tr>"
+            }
             if ($gp.LoginTokenFile) {
                 $state = if ($join.LoginTokenValid -eq $false) { '<span class="badge bad">Ongeldig</span>' } elseif ($join.LoginTokenSet) { '<span class="badge ok">Ingesteld</span>' } else { '<span class="badge warn">Niet ingesteld</span>' }
                 $rows += "<tr><th>Steam login token</th><td>$state</td></tr>"
@@ -497,6 +500,24 @@ $actionsHtml
             } | Out-Null
         }
         Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))"
+    }
+
+    # Internet guide of a game (docs/<InternetGuide> from its profile), rendered from Markdown.
+    $docsPath = Join-Path $PSScriptRoot '..' 'docs'
+    Add-PodeRoute -Method Get -Path '/help/internet/:game' -Authentication Login -ArgumentList $docsPath -ScriptBlock {
+        param($docs)
+        $gp = Get-GameProfile | Where-Object Id -eq $WebEvent.Parameters['game']
+        $file = if ($gp -and $gp.PSObject.Properties['InternetGuide']) { $gp.InternetGuide }
+        # Only a plain file name from a profile (also checked when profiles are loaded), never a path.
+        if (-not $file -or $file -cnotmatch '^[a-z0-9][a-z0-9-]*\.md$' -or -not (Test-Path (Join-Path $docs $file))) {
+            Set-PodeResponseStatus -Code 404; return
+        }
+        $md = ConvertFrom-Markdown -Path (Join-Path $docs $file)
+        # Links to other sites open in a new tab, so the server page stays open.
+        $html = $md.Html -replace '<a href="(https?://[^"]+)"', '<a href="$1" target="_blank" rel="noopener"'
+        $title = if ($html -match '<h1[^>]*>(.*?)</h1>') { [System.Net.WebUtility]::HtmlDecode($Matches[1]) } else { 'Uitleg' }
+        $html = $html -replace '(?s)<h1[^>]*>.*?</h1>', ''
+        Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title $title -Body "<section class=`"guide`">$html</section>")
     }
 
     Add-PodeRoute -Method Get -Path '/help/gslt' -Authentication Login -ScriptBlock {

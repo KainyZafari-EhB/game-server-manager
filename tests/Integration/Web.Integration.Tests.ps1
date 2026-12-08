@@ -90,11 +90,20 @@ Describe 'Web interface over HTTP' -Tag 'Integration' -Skip:(-not $canRun) {
     }
 
     Context 'Every page opens' {
-        It '<_> answers 200 with the menu' -TestCases @('/', '/servers/new', '/hosts', '/logs', '/reports', '/help/gslt') {
+        It '<_> answers 200 with the menu' -TestCases @('/', '/servers/new', '/hosts', '/logs', '/reports', '/help/gslt', '/help/internet/minecraft-java') {
             $r = Get-Page $_
             $r.StatusCode | Should -Be 200
             Get-FinalPath $r | Should -Be $_
             $r.Content | Should -BeLike '*<nav>*'
+        }
+        It 'shows the Minecraft internet guide from docs/, with its tables, and nothing for other names' {
+            $p = (Get-Page '/help/internet/minecraft-java').Content
+            $p | Should -BeLike '*<h1>Minecraft: vrienden laten meedoen via internet</h1>*'
+            $p | Should -BeLike '*<table>*Tailscale*'
+            $p | Should -BeLike '*target="_blank" rel="noopener"*'
+            foreach ($bad in '/help/internet/unturned', '/help/internet/bestaat-niet', '/help/internet/..%2F..%2FREADME') {
+                { Get-Page $bad } | Should -Throw '*404*'
+            }
         }
         It 'refuses a form post without CSRF token' {
             { Invoke-WebRequest "$base/servers" -WebSession $session -Method Post -Body @{ name = 'x'; game = 'minecraft-java'; host = 'local' } } | Should -Throw '*403*'
@@ -122,6 +131,7 @@ Describe 'Web interface over HTTP' -Tag 'Integration' -Skip:(-not $canRun) {
             $p | Should -BeLike '*De server is klaar*'
             $p | Should -BeLike '*<h2>Verbinden</h2>*'
             $p | Should -BeLike '*<h2>Wie mag erop?</h2>*'
+            $p | Should -BeLike '*Via internet*href="/help/internet/minecraft-java"*'
         }
         It 'sends a console command and shows the answer' {
             $r = Send-Form "/servers/$name/console" @{ command = 'list' }

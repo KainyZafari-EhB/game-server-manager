@@ -146,3 +146,20 @@ Describe 'Get-GsmServerStatus' {
         } | Should -Be @('Missing', 'Unknown')
     }
 }
+
+Describe 'Internet guide in a profile' {
+    It 'accepts a plain .md file name and refuses paths (<Guide>)' -TestCases @(
+        @{ Guide = 'minecraft-internet.md'; Ok = $true }, @{ Guide = '../README.md'; Ok = $false }, @{ Guide = '/etc/passwd'; Ok = $false }
+        @{ Guide = 'sub/guide.md'; Ok = $false }, @{ Guide = 'guide.html'; Ok = $false }, @{ Guide = 'Guide.md'; Ok = $false }
+    ) {
+        $problems = InModuleScope GameServerManager -Parameters @{ G = $Guide } {
+            Test-GsmGameProfile -GameProfile @{ Id = 'x'; DisplayName = 'x'; Image = 'x'; DataPath = '/d'; ReadyPattern = 'r'; InternetGuide = $G
+                Ports = @(@{ Name = 'g'; ContainerPort = 1; Protocol = 'tcp'; DefaultHostPort = 1 }); MinResources = @{ MemoryGB = 1; CpuCores = 1; DiskGB = 1 } }
+        }
+        ($problems.Count -eq 0) | Should -Be $Ok
+    }
+    It 'the Minecraft profile points to a guide that exists' {
+        $guide = (Get-GameProfile -Id minecraft-java).InternetGuide
+        Join-Path $PSScriptRoot '..' 'docs' $guide | Should -Exist
+    }
+}

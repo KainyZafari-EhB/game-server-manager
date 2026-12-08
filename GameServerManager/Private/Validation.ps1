@@ -41,6 +41,11 @@ function Test-GsmGameProfile {
             $problems.Add("BackupPaths: ongeldig pad '$bp'")
         }
     }
+    $guide = $GameProfile['InternetGuide']
+    if ($guide -and $guide -cnotmatch '^[a-z0-9][a-z0-9-]*\.md$') {
+        # A file name in docs/, shown as a help page: no paths.
+        $problems.Add("InternetGuide: ongeldige bestandsnaam '$guide' (alleen een .md-bestand in docs/)")
+    }
     if ($GameProfile['MinResources']) {
         foreach ($r in 'MemoryGB', 'CpuCores', 'DiskGB') {
             if (-not $GameProfile.MinResources.ContainsKey($r)) { $problems.Add("MinResources mist '$r'") }

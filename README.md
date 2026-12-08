@@ -1,12 +1,70 @@
 # Game Server Manager
 
-PowerShell-module die gameservers (Minecraft Java, Unturned) in Docker-containers beheert over meerdere hosts.
-Vak: System Automation & Scripting.
+PowerShell-module die gameservers (Minecraft Java, Unturned) in Docker-containers beheert over meerdere hosts,
+met een webinterface. Vak: System Automation & Scripting. Het projectvoorstel beschrijft wat er gebouwd moest worden;
+hieronder staat waar elk onderdeel zit en hoe je het test.
+
+## Voor de beoordelaar: zo probeer je het uit (± 10 minuten)
+
+1. **Installeer** PowerShell 7.4 of nieuwer, en Docker (Docker Desktop op Windows/macOS).
+   - Windows: `winget install Microsoft.PowerShell`, daarna `pwsh` openen.
+   - Linux: via de pakketbeheerder, of `mise use -g powershell@7.7.0`.
+2. **Modules** (eenmalig, in `pwsh`):
+   ```powershell
+   Install-Module Pode, Pester, PSScriptAnalyzer -Scope CurrentUser
+   ```
+3. **Tests draaien** in de map van de repository:
+   ```powershell
+   ./Invoke-Tests.ps1                # unit tests, ± 1 minuut, Docker niet nodig
+   ./Invoke-Tests.ps1 -Integration   # ook met echte Docker (downloadt Minecraft en Unturned, ± 15 minuten)
+   ```
+4. **Webinterface starten**:
+   ```powershell
+   Import-Module ./GameServerManager
+   Set-GsmWebUser -UserName docent -Password (Read-Host -AsSecureString 'Wachtwoord')   # min. 8 tekens
+   ./web/Start-GsmWeb.ps1
+   ```
+   Open **http://localhost:8765**, meld je aan, en kies **Nieuwe server**. De pagina leidt je in drie stappen
+   door het aanmaken (Minecraft is het snelst: na ± 1 minuut klaar). Op de pagina van de server staan
+   daarna de knoppen, de verbindingsgegevens, de whitelist, back-ups en de console.
+5. **Opruimen**: op de pagina van de server, onder *Server verwijderen*. De configuratie staat in
+   `~/.config/gameservermanager` (Windows: `%APPDATA%\GameServerManager`); die map mag weg.
+
+Poort 8765 is gekozen omdat Steam op veel pc's 8080 gebruikt. Is de poort bezet, dan zegt het script dat,
+met de oplossing: `./web/Start-GsmWeb.ps1 -Port 8766`.
+
+## Projectvoorstel → code
+
+| Uit het voorstel | Waar |
+|---|---|
+| Hosts uit een CSV, Remoting, parallel | `Public/Hosts.ps1`, `Private/Remoting.ps1` (`Invoke-GsmOnHost`: `ForEach-Object -Parallel`, WinRM of SSH) |
+| Host kiezen, RAM/CPU/schijf controleren ("Onvoldoende RAM: 2 GB vrij, 4 GB nodig") | `New-GameServer -HostName`, `Test-GsmResourceRequirement` in `Private/Validation.ps1` |
+| Installeren, starten, stoppen, verwijderen; meerdere servers per host | `Public/Servers.ps1`, `Private/ServerActions.ps1` |
+| Poorten instelbaar, TCP/UDP vrij? | `Resolve-GsmPortMapping` (`Private/Validation.ps1`), `-Port` |
+| Optioneel wachtwoord per server | Unturned: `-Password`. Minecraft heeft geen wachtwoord: whitelist (`Public/Whitelist.ps1`) |
+| Autosave per server, handmatige/geplande back-ups, retentie, restore | `Public/Backups.ps1`, `Private/Backup.ps1`, `Public/Scheduler.ps1` |
+| Healthcheck (container + klaar-regel), status, automatisch herstarten met maximum | `Public/Monitor.ps1`, `Get-GsmMonitorDecision` in `Private/Monitor.ps1` |
+| Config bij eerste gebruik, buiten de repository | `Private/Config.ps1` (zie *Configuratie* hieronder) |
+| Webinterface met login | `web/` (Pode, PBKDF2-wachtwoorden, CSRF, audit-gebruiker) |
+| Logging: niveaus, JSON-regels, per host met rotatie, audit trail | `Private/Logging.ps1`, `Public/Logging.ps1` |
+| Dagelijks HTML-rapport per host | `Public/Report.ps1`, `Private/Report.ps1` |
+| Game-profielen als data | `Profiles/minecraft-java.psd1`, `Profiles/unturned.psd1`, gecontroleerd door `Test-GsmGameProfile` |
+| Unit tests met Pester | `tests/` (elke functie heeft een eigen test: `tests/Coverage.Tests.ps1` bewaakt dat) |
+
+Extra's uit het voorstel:
+
+| Extra | Status |
+|---|---|
+| Debugconsole in de webinterface (`kick`, `give`, ...) | Gedaan: console én knoppen per game (`Actions` in het profiel), item- en voertuiglijst uit de gamebestanden |
+| Centrale logs met filter | Gedaan: pagina *Logs* (alle hosts, filter op niveau, host, server en aantal dagen) |
+| Integratietests | Gedaan: Minecraft, Unturned, de webinterface over HTTP, en een tweede host via SSH |
+| Healthcheck via Steam-query (A2S) | Niet in de module; de Unturned-integratietest doet wel een A2S-query om het wachtwoord te controleren |
+| Updates met rollback, Discord-meldingen, CPU/RAM-grafieken, back-ups naar een andere host, servers verplaatsen, extra games | Niet gedaan |
 
 ## Vereisten
 
 - PowerShell 7.4+ op de control node (de machine waarop je de module draait)
-- Docker op elke host
+- Docker op elke host; de hosts hebben de module zelf niet nodig (Windows PowerShell 5.1 volstaat daar)
 - Remote hosts: PowerShell Remoting via WinRM (Windows) of SSH
 - Modules: `Pode` (webinterface), en voor ontwikkeling `Pester` (5+) en `PSScriptAnalyzer`
 
@@ -74,8 +132,22 @@ Invoke-GameServerAction vrienden give -Values @{ player = 'Kainy'; item = 'Milit
 Get-GameServerCatalog vrienden item | Where-Object Name -like '*knife*'
 ```
 
-Minecraft heeft geen Server Code: spelers verbinden met `IP:poort`. Over het internet kan dat met
-port forwarding van de TCP-poort, of via een VPN zoals Tailscale.
+Minecraft heeft geen serverwachtwoord. Wie erop mag, bepaalt de **whitelist**: aanzetten en de
+Minecraft-namen van je vrienden toevoegen (de server zoekt elke naam op bij Mojang en weigert namen die
+niet bestaan). Lijst en aan/uit lees je ook als de server uit staat; aanpassen gaat via de console, dus
+de server moet draaien. In de webinterface: *Wie mag erop?* op de pagina van de server.
+
+```powershell
+Set-GameServerWhitelist survival $true
+Add-GameServerWhitelist survival -Player Kainy, Jan_2
+Get-GameServerWhitelist survival              # Enabled, Players
+Remove-GameServerWhitelist survival -Player Jan_2
+```
+
+Minecraft heeft geen Server Code: spelers verbinden met `IP:poort`. Voor vrienden buiten je netwerk
+staat er een stap-voor-stap uitleg in [docs/minecraft-internet.md](docs/minecraft-internet.md): Tailscale,
+port forwarding (en hoe je ziet of je provider dat toelaat) of een tunnel. De webinterface toont
+dezelfde uitleg via *Verbinden → Via internet* (het profiel verwijst ernaar met `InternetGuide`).
 
 Webinterface en rapporten:
 
@@ -140,32 +212,38 @@ Ontwerpkeuzes:
 
 ```powershell
 ./Invoke-Tests.ps1                 # unit tests (geen Docker nodig)
-./Invoke-Tests.ps1 -Integration    # ook de tests met echte Docker: Minecraft lokaal, en een tweede
-                                   # host via SSH (een container met eigen Docker, sshd en pwsh)
+./Invoke-Tests.ps1 -Integration    # ook de tests met echte Docker
 ./Invoke-Tests.ps1 -CodeCoverage
 ```
 
+| Soort | Wat |
+|---|---|
+| Unit tests (`tests/*.Tests.ps1`) | 446 tests. Docker en Remoting zijn gemockt; de beslislogica (poorten, resources, monitor, retentie, planning) wordt rechtstreeks getest |
+| Bewaking (`Coverage.Tests.ps1`) | Faalt als een functie geen eigen test heeft, of een cmdlet geen help met voorbeeld |
+| Windows PowerShell 5.1 (`Compatibility.Tests.ps1`) | De scripts die op de hosts draaien, gecontroleerd met de officiële 5.1-profielen van PSScriptAnalyzer (Windows 10 en Server 2019); een controletest bewijst dat de check PowerShell 7-code echt vindt |
+| Integratie (`tests/Integration/`) | 50 tests met echte Docker: Minecraft, Unturned (met A2S-query), de webinterface over HTTP (aanmelden, CSRF, alle pagina's, een server van formulier tot verwijderen), en een tweede host via SSH (een container met eigen Docker, sshd en pwsh) |
+
+PSScriptAnalyzer geeft geen waarschuwingen of fouten op de module en de webinterface.
+
 ## Status
 
-Alle onderdelen uit het projectvoorstel zijn gebouwd en getest:
-127 unit tests en 12 integratietests met echte Docker (6 lokaal, 6 op een tweede host via SSH).
-
-Met echte servers getest:
+Met echte servers getest (met de hand en in de integratietests):
 - Minecraft: installeren, klaar-regel, console, autosave, back-up en restore, crash met automatische
-  herstart, nette stop (exitcode 0), verwijderen
-- Unturned: installeren, klaar-regel, wachtwoord (gecontroleerd met een A2S-query), console, opslaan,
-  back-up en restore van de wereld, crash met herstart, nette stop via `shutdown` (exitcode 0),
-  internetmodus met Server Code, login token instellen/verwijderen, herkennen van een ongeldige token,
-  acties via de knoppen, cheats aan/uit, itemlijst (1.168 items, 63 voertuigen). Geven aan een echte
-  speler is niet getest (er was niemand online); de server kwam wel voorbij de cheats-controle
-  ("Failed to find anyone called ..."). De eenheid van de ban-duur (seconden) is niet bevestigd.
+  herstart, nette stop (exitcode 0), whitelist (ook na een herstart), verwijderen
+- Unturned: installeren, beide UDP-poorten, klaar-regel, wachtwoord (gecontroleerd met een A2S-query),
+  console, opslaan voor de back-up, back-up en restore, crash met herstart, nette stop via `shutdown`
+  (exitcode 0), Server Code, login token instellen/verwijderen, herkennen van een ongeldige token,
+  acties via de knoppen, cheats aan/uit, item- en voertuiglijst
 - Tweede host via SSH: parallelle controle, installeren, console, crash en herstart, onbereikbare host
-  (status Unknown), verwijderen. De tweede host is een gesimuleerde host (container), geen tweede pc.
-- Webinterface: login, alle pagina's en acties, CSRF-bescherming, foutmeldingen, audit-gebruiker
+  (status Unknown), verwijderen. Die tweede host is een gesimuleerde host (container), geen tweede pc.
+- Webinterface: aanmelden, alle pagina's en acties, CSRF-bescherming, foutmeldingen, audit-gebruiker
 - Dagrapport: uptime, crashes, herstarts en back-ups uit echte monitorrondes
 
 Getest met een echte speler: verbinden met een Unturned-server via het IP-adres op hetzelfde netwerk
 (Unturned-client, 24/11/2026).
 
-Niet getest: een Windows-host via WinRM, en verbinden via internet met een geldige token en de
-Server Code (dat vraagt een eigen token).
+**Niet getest:**
+- Een Windows-host via WinRM, en de module op Windows. De hostscripts zijn wel op 5.1-compatibiliteit gecontroleerd.
+- Verbinden via internet met een geldige Steam login token en de Server Code (dat vraagt een eigen token).
+- Een item geven aan een echte speler (er was niemand online; de server kwam wel voorbij de cheats-controle).
+- De eenheid van de ban-duur bij Unturned (aangenomen: seconden).
