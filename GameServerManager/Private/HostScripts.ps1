@@ -379,3 +379,13 @@ $script:HostScript.SteamQuery = {
         finally { $udp.Close() }
     }
 }
+
+# CPU and memory use of running containers right now (docker stats, one sample). One line of
+# JSON per container; the caller reads the values ("12.34%", "512MiB / 7.6GiB").
+$script:HostScript.ContainerStats = {
+    param([string[]]$Names)
+    if (-not $Names -or $Names.Count -eq 0) { return }
+    $out = & docker stats --no-stream --format '{{json .}}' @Names 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "docker stats mislukt: $(($out | Out-String).Trim())" }
+    $out | ForEach-Object { "$_" } | Where-Object { $_.StartsWith('{') }
+}

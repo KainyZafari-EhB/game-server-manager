@@ -171,6 +171,15 @@ Describe 'Web interface over HTTP' -Tag 'Integration' -Skip:(-not $canRun) {
             $next.lines.text -join "`n" | Should -BeLike '*live-test*'
             $next.lines.text -join "`n" | Should -Not -Match 'Done \(\d'
         }
+        It 'measures CPU and memory and shows them as charts' {
+            Invoke-GameServerMonitor | Out-Null
+            Start-Sleep -Seconds 2
+            Invoke-GameServerMonitor | Out-Null
+            @(Get-GameServerStats -Name $name -Hours 1).Count | Should -BeGreaterOrEqual 2
+            $p = (Get-Page "/servers/$name").Content
+            $p | Should -BeLike '*<section id="gebruik">*id="chart-cpu"*<svg*data-points=*id="chart-mem"*<svg*'
+            (Get-Page "/servers/$name`?hours=1").Content | Should -BeLike '*hours=1#gebruik" class="active"*'
+        }
         It 'answers with an error for an invalid stamp, not with a page' {
             $r = Invoke-WebRequest "$base/servers/$name/output?after=gisteren" -WebSession $session -SkipHttpErrorCheck
             $r.StatusCode | Should -Be 400

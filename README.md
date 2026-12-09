@@ -60,7 +60,8 @@ Extra's uit het voorstel:
 | Integratietests | Gedaan: Minecraft, Unturned, de webinterface over HTTP, en een tweede host via SSH |
 | Healthcheck via Steam-query (A2S) | Gedaan: `Test-GameServerQuery`; de monitor vraagt elke ronde de spelers op. Antwoordt een geladen server niet meer, dan wordt hij *Reageert niet* en daarna herstart (getest door de container te pauzeren) |
 | Discord-meldingen | Gedaan: `Set-GsmNotification` of de pagina *Meldingen*. Een bericht bij een crash, herstart, server die niet reageert of weer online is, mislukte back-up en (later) updates; per soort aan of uit |
-| Updates met rollback, CPU/RAM-grafieken, back-ups naar een andere host, servers verplaatsen, extra games | Niet gedaan |
+| CPU/RAM-grafieken | Gedaan: de monitor meet elke ronde elke draaiende server (`docker stats`, één aanroep per host); `Get-GameServerStats`, en op de pagina van de server twee grafieken (1 uur tot 7 dagen) met hover, toetsenbord en een tabel |
+| Updates met rollback, back-ups naar een andere host, servers verplaatsen, extra games | Niet gedaan |
 
 ## Vereisten
 
@@ -103,6 +104,7 @@ Restore-GameServer survival -Backup survival-20261116-120000-manual.tar.gz   # m
 
 Invoke-GameServerMonitor                      # één ronde: healthcheck + automatische herstart
 Test-GameServerQuery vrienden                 # Steam-query (A2S): naam, map, spelers, wachtwoord
+Get-GameServerStats survival -Hours 6         # CPU- en geheugengebruik, een meting per monitorronde
 Start-GsmScheduler                            # lus: monitor, autosaves, geplande back-ups, logrotatie (Ctrl+C stopt)
 ```
 
@@ -187,7 +189,7 @@ Steam-query (Unturned): `Query.WarnAfter` (2 rondes zonder antwoord = *Reageert 
 
 Inhoud: `settings.json`, `hosts.csv` (Name, Address, Transport, User, Port, KeyFile), `servers/<naam>.json`,
 `logs/<host>/gsm-<datum>.jsonl` (logbestanden per host, met rotatie), `logs/<host>/status-<datum>.jsonl`
-(statusmetingen voor de uptime), `reports/<host>/report-<datum>.html`, `users.json` (webgebruikers),
+(statusmetingen voor de uptime), `logs/<host>/stats-<datum>.jsonl` (CPU/RAM per server), `reports/<host>/report-<datum>.html`, `users.json` (webgebruikers),
 `web-secret.txt` (sessiesleutel) en `profiles/` (eigen game-profielen).
 
 ## Structuur

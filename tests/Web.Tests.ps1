@@ -264,3 +264,47 @@ Describe 'Live output' {
         $html | Should -Not -BeLike '*innerHTML*'
     }
 }
+
+Describe 'Usage charts' {
+    BeforeAll {
+        $script:t0 = [datetime]'2026-12-09 10:00'
+        $script:pts = foreach ($i in 0..9) { [pscustomobject]@{ Time = $t0.AddMinutes($i); Value = $i * 10 } }
+    }
+    It 'rounds the top of the axis up to a round number' -TestCases @(
+        @{ V = 87; Max = 100 }, @{ V = 130; Max = 200 }, @{ V = 2100; Max = 2500 }, @{ V = 0; Min = 10; Max = 10 }
+    ) {
+        $min = if ($Min) { $Min } else { 1 }
+        Get-GsmNiceMax -Value $V -Minimum $min | Should -Be $Max
+    }
+    It 'averages neighbours when there are too many points' {
+        $many = foreach ($i in 0..999) { [pscustomobject]@{ Time = $t0.AddMinutes($i); Value = 5 } }
+        $few = @(Select-GsmChartPoint -Points $many -Max 100)
+        $few.Count | Should -BeLessOrEqual 100
+        $few[0].Value | Should -Be 5
+        @(Select-GsmChartPoint -Points $pts -Max 100).Count | Should -Be 10
+    }
+    It 'draws one line with the latest value and a readout for hover and keyboard' {
+        $html = Get-GsmChartHtml -Id 'c' -Title 'CPU' -Unit '%' -Points $pts -From $t0 -To $t0.AddMinutes(9)
+        $html | Should -BeLike '*<svg*role="img"*tabindex="0"*'
+        $html | Should -BeLike '*nu 90 %*'
+        ([regex]::Matches($html, '<path d="M')).Count | Should -Be 1
+        ([regex]::Match($html, '<path d="([^"]+)"').Groups[1].Value -split ' ' | Where-Object { $_ -like 'M*' }).Count | Should -Be 1
+    }
+    It 'breaks the line where measurements are missing (server was off)' {
+        $gap = @($pts[0..4]) + @($pts[5..9] | ForEach-Object { [pscustomobject]@{ Time = $_.Time.AddHours(2); Value = $_.Value } })
+        $html = Get-GsmChartHtml -Id 'c' -Title 'CPU' -Unit '%' -Points $gap -From $t0 -To $t0.AddHours(3)
+        ([regex]::Match($html, '<path d="([^"]+)"').Groups[1].Value -split ' ' | Where-Object { $_ -like 'M*' }).Count | Should -Be 2
+    }
+    It 'says when there are no measurements yet' {
+        Get-GsmChartHtml -Id 'c' -Title 'CPU' -Unit '%' -Points @() -From $t0 -To $t0.AddHours(1) | Should -BeLike '*Nog geen metingen*'
+    }
+    It 'shows CPU and memory, the period choice and a table' {
+        $samples = foreach ($i in 0..5) { [pscustomobject]@{ Time = $t0.AddMinutes($i); CpuPercent = 20 + $i; MemoryMB = 1000 + $i; MemoryLimitMB = 8192 } }
+        $html = Get-GsmUsageHtml -Name 'my server' -Samples $samples -Hours 6 -Now $t0.AddMinutes(5)
+        $html | Should -BeLike '*id="chart-cpu"*id="chart-mem"*'
+        $html | Should -BeLike '*href="/servers/my%20server?hours=6#gebruik" class="active"*'
+        $html | Should -BeLike '*8 GB geheugen beschikbaar*'
+        $html | Should -BeLike '*<th>CPU (%)</th>*<td>25</td><td>1005</td>*'
+        $html | Should -Not -BeLike '*innerHTML*'
+    }
+}

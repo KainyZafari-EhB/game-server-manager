@@ -257,7 +257,12 @@ details.danger-zone summary{color:var(--bad)}.summary{font-weight:600}button.big
 .action-card fieldset{border:0;padding:0;margin:0;min-width:0}.action-card label{font-size:.85rem;margin:.4rem 0 .15rem}.action-card input,.action-card select{background:var(--card);max-width:none}.action-card button{margin-top:.6rem}
 .action-title{font-weight:700}fieldset:disabled{opacity:.55}details.action-group{margin:.9rem 0}details.action-group>summary{cursor:pointer;font-weight:700;margin-bottom:.5rem}ul.players{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:.4rem}ul.players li{border:1px solid var(--line);border-radius:999px;padding:.15rem .3rem .15rem .7rem;display:flex;align-items:center;gap:.3rem}.cheats{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;padding:.6rem .8rem;border:1px dashed var(--line);border-radius:8px}
 pre.console{background:#0b0e11;color:#d1e7d1;padding:.7rem;border-radius:8px;white-space:pre-wrap}pre.live{height:22rem;overflow-y:auto;font-size:.82rem;margin:.4rem 0}pre.live .time{color:#7c8a96}
-.live-head{display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center}label.inline-check{display:inline-flex;gap:.3rem;align-items:center;font-weight:400;margin:0 0 0 auto}label.inline-check.left{margin:0}.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:.2rem 1rem}.hint{color:var(--muted);font-size:.85rem}
+.live-head{display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center}label.inline-check{display:inline-flex;gap:.3rem;align-items:center;font-weight:400;margin:0 0 0 auto}label.inline-check.left{margin:0}.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:1rem}figure.chart{margin:0}figure.chart figcaption{font-weight:700;margin-bottom:.3rem}
+.chart-box{position:relative}.chart svg{width:100%;height:auto;display:block;overflow:visible}.chart svg:focus{outline:2px solid var(--accent);outline-offset:2px}
+.chart .grid{stroke:var(--line);stroke-width:1}.chart .ylab{fill:var(--muted);font-size:11px;text-anchor:end;dominant-baseline:middle}.chart .xlab{fill:var(--muted);font-size:11px}
+.chart .line{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.chart .cross{stroke:var(--muted);stroke-width:1}.chart .dot{fill:var(--accent);stroke:var(--card);stroke-width:2}
+.chart .tip{position:absolute;top:0;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:.2rem .5rem;font-size:.82rem;white-space:nowrap;pointer-events:none}
+nav.periods{display:flex;gap:.25rem;padding:0;background:none;border:0;margin:.3rem 0 .8rem}nav.periods a{padding:.25rem .6rem;border:1px solid var(--line);border-radius:999px;color:var(--text);text-decoration:none;font-size:.85rem}nav.periods a.active{background:var(--accent);border-color:var(--accent);color:#fff}.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:.2rem 1rem}.hint{color:var(--muted);font-size:.85rem}
 </style></head><body>$nav<main><h1>$(E $Title)</h1>$flash$Body</main>
 <script>
 // Disable the button while an action runs (no double clicks) and show what is happening.
@@ -377,6 +382,148 @@ function Get-GsmLiveOutputHtml {
   setInterval(poll, 2000);
 })();
 </script>
+"@
+}
+
+function Get-GsmNiceMax {
+    # Top of a chart's value axis: a round number at or above the highest value (1, 2, 2.5, 5 x 10^n).
+    param([double]$Value, [double]$Minimum = 1)
+    $v = [math]::Max($Value, $Minimum)
+    $exp = [math]::Pow(10, [math]::Floor([math]::Log10($v)))
+    foreach ($m in 1, 2, 2.5, 5, 10) { if ($m * $exp -ge $v) { return $m * $exp } }
+}
+
+function Select-GsmChartPoint {
+    <#
+    .SYNOPSIS
+        Keeps at most Max points by averaging neighbours (a day of samples every minute is
+        1440 points; a 600-pixel chart cannot show more than a few hundred).
+    #>
+    param([object[]]$Points = @(), [int]$Max = 300)
+    if ($Points.Count -le $Max) { return $Points }
+    $size = [math]::Ceiling($Points.Count / $Max)
+    for ($i = 0; $i -lt $Points.Count; $i += $size) {
+        $chunk = $Points[$i..([math]::Min($i + $size, $Points.Count) - 1)]
+        [pscustomobject]@{ Time = $chunk[[int][math]::Floor($chunk.Count / 2)].Time; Value = ($chunk | Measure-Object Value -Average).Average }
+    }
+}
+
+function Get-GsmChartHtml {
+    <#
+    .SYNOPSIS
+        A small line chart (inline SVG) of one measure over time, with a hover/keyboard readout.
+    .DESCRIPTION
+        One series per chart, so no legend: the title names it. A gap of more than 3 times the
+        usual interval (server stopped) breaks the line instead of drawing a straight bridge.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Id,
+        [Parameter(Mandatory)][string]$Title,
+        [Parameter(Mandatory)][string]$Unit,
+        [object[]]$Points = @(),
+        [Parameter(Mandatory)][datetime]$From,
+        [Parameter(Mandatory)][datetime]$To,
+        [double]$MinimumMax = 1
+    )
+    if (-not $Points.Count) {
+        return "<figure class=`"chart`"><figcaption>$(E $Title)</figcaption><p class=`"muted`">Nog geen metingen in deze periode. De server wordt gemeten zolang hij draait.</p></figure>"
+    }
+    $w = 600; $h = 170; $l = 48; $r = 12; $t = 10; $b = 24
+    $pw = $w - $l - $r; $ph = $h - $t - $b
+    $max = Get-GsmNiceMax -Value (($Points | Measure-Object Value -Maximum).Maximum) -Minimum $MinimumMax
+    $span = [math]::Max(1, ($To - $From).TotalSeconds)
+    $inv = [cultureinfo]::InvariantCulture
+    $xy = foreach ($p in $Points) {
+        [pscustomobject]@{ X = $l + $pw * (($p.Time - $From).TotalSeconds / $span); Y = $t + $ph * (1 - $p.Value / $max); Time = $p.Time; Value = $p.Value }
+    }
+    $gaps = @(for ($i = 1; $i -lt $xy.Count; $i++) { ($xy[$i].Time - $xy[$i - 1].Time).TotalSeconds }) | Sort-Object
+    $usual = if ($gaps.Count) { $gaps[[int][math]::Floor($gaps.Count / 2)] } else { 60 }
+    $d = for ($i = 0; $i -lt $xy.Count; $i++) {
+        $cmd = if ($i -eq 0 -or ($xy[$i].Time - $xy[$i - 1].Time).TotalSeconds -gt 3 * [math]::Max($usual, 30)) { 'M' } else { 'L' }
+        $cmd + $xy[$i].X.ToString('0.#', $inv) + ',' + $xy[$i].Y.ToString('0.#', $inv)
+    }
+    $grid = foreach ($f in 0, 0.5, 1) {
+        $y = ($t + $ph * (1 - $f)).ToString('0.#', $inv)
+        $label = ($max * $f).ToString('0.##', $inv)
+        "<line x1=`"$l`" x2=`"$($w - $r)`" y1=`"$y`" y2=`"$y`" class=`"grid`"/><text x=`"$($l - 6)`" y=`"$y`" class=`"ylab`">$label</text>"
+    }
+    $fmt = if ($span -gt 36 * 3600) { 'dd/MM HH:mm' } else { 'HH:mm' }
+    $xlabels = foreach ($f in 0, 0.5, 1) {
+        $anchor = switch ($f) { 0 { 'start' } 1 { 'end' } default { 'middle' } }
+        "<text x=`"$(($l + $pw * $f).ToString('0.#', $inv))`" y=`"$($h - 6)`" class=`"xlab`" text-anchor=`"$anchor`">$(E $From.AddSeconds($span * $f).ToString($fmt))</text>"
+    }
+    $last = $Points[-1]
+    $data = ($xy | ForEach-Object { '[' + $_.X.ToString('0.#', $inv) + ',' + $_.Y.ToString('0.#', $inv) + ',"' + $_.Time.ToString('dd/MM HH:mm') + '",' + ([math]::Round($_.Value, 1)).ToString($inv) + ']' }) -join ','
+    @"
+<figure class="chart" id="$(E $Id)"><figcaption>$(E $Title) <span class="hint">nu $(E ([math]::Round($last.Value, 1).ToString($inv))) $(E $Unit)</span></figcaption>
+<div class="chart-box"><svg viewBox="0 0 $w $h" role="img" aria-label="$(E $Title), laatste waarde $(E ([math]::Round($last.Value, 1))) $(E $Unit)" tabindex="0" data-points="$(E "[$data]")" data-unit="$(E $Unit)">
+$($grid -join '')$($xlabels -join '')<path d="$($d -join ' ')" class="line"/><line class="cross" y1="$t" y2="$($t + $ph)" visibility="hidden"/><circle class="dot" r="4" visibility="hidden"/>
+<rect x="$l" y="0" width="$pw" height="$h" fill="transparent" class="hit"/></svg><div class="tip" hidden></div></div></figure>
+"@
+}
+
+function Get-GsmUsageHtml {
+    <#
+    .SYNOPSIS
+        The "Gebruik" section of a server page: CPU and memory charts, a period choice and the
+        numbers as a table.
+    #>
+    param([Parameter(Mandatory)][string]$Name, [object[]]$Samples = @(), [int]$Hours = 24, [datetime]$Now = (Get-Date))
+    $n = [uri]::EscapeDataString($Name)
+    $from = $Now.AddHours(-$Hours)
+    $cpu = @(Select-GsmChartPoint -Points @($Samples | ForEach-Object { [pscustomobject]@{ Time = $_.Time; Value = $_.CpuPercent } }))
+    $mem = @(Select-GsmChartPoint -Points @($Samples | ForEach-Object { [pscustomobject]@{ Time = $_.Time; Value = $_.MemoryMB } }))
+    $periods = (1, 6, 24, 168 | ForEach-Object {
+        $label = switch ($_) { 1 { '1 uur' } 6 { '6 uur' } 24 { '24 uur' } 168 { '7 dagen' } }
+        $cls = if ($_ -eq $Hours) { ' class="active"' } else { '' }
+        "<a href=`"/servers/$n`?hours=$_#gebruik`"$cls>$label</a>"
+    }) -join ''
+    $limit = @($Samples | Where-Object MemoryLimitMB | Select-Object -Last 1)
+    $limitText = if ($limit) { " Er is $([math]::Round($limit[0].MemoryLimitMB / 1024, 1)) GB geheugen beschikbaar." } else { '' }
+    $rows = foreach ($p in @(Select-GsmChartPoint -Points @($Samples | ForEach-Object { [pscustomobject]@{ Time = $_.Time; Value = $_.CpuPercent; Mem = $_.MemoryMB } }) -Max 48)) {
+        $m = @($Samples | Where-Object { $_.Time -eq $p.Time } | Select-Object -First 1)
+        $memText = if ($m) { [math]::Round($m[0].MemoryMB) } else { '' }
+        "<tr><td>$(E $p.Time.ToString('dd/MM HH:mm'))</td><td>$(E ([math]::Round($p.Value, 1)))</td><td>$(E $memText)</td></tr>"
+    }
+    $table = if ($rows) { "<details><summary class=`"hint`">Als tabel</summary><table><thead><tr><th>Tijd</th><th>CPU (%)</th><th>Geheugen (MB)</th></tr></thead><tbody>$($rows -join '')</tbody></table></details>" } else { '' }
+    @"
+<section id="gebruik"><h2>Gebruik</h2>
+<p class="hint">Hoeveel rekenkracht en geheugen de server gebruikt, elke monitorronde gemeten. 100 % CPU is &eacute;&eacute;n volledige processorkern.$limitText</p>
+<nav class="periods">$periods</nav>
+<div class="charts">$(Get-GsmChartHtml -Id 'chart-cpu' -Title 'CPU' -Unit '%' -Points $cpu -From $from -To $Now -MinimumMax 10)$(Get-GsmChartHtml -Id 'chart-mem' -Title 'Geheugen' -Unit 'MB' -Points $mem -From $from -To $Now -MinimumMax 100)</div>
+$table
+<script>
+// Hover or arrow keys: a hairline snaps to the nearest measurement and shows its time and value.
+document.querySelectorAll('#gebruik svg[data-points]').forEach(svg => {
+  const pts = JSON.parse(svg.dataset.points), unit = svg.dataset.unit;
+  const cross = svg.querySelector('.cross'), dot = svg.querySelector('.dot'), tip = svg.parentElement.querySelector('.tip');
+  let idx = pts.length - 1;
+  function show(i) {
+    idx = Math.max(0, Math.min(pts.length - 1, i));
+    const [x, y, time, value] = pts[idx];
+    cross.setAttribute('x1', x); cross.setAttribute('x2', x); cross.setAttribute('visibility', 'visible');
+    dot.setAttribute('cx', x); dot.setAttribute('cy', y); dot.setAttribute('visibility', 'visible');
+    tip.replaceChildren();
+    const v = document.createElement('b'); v.textContent = value + ' ' + unit;
+    const t = document.createElement('span'); t.textContent = ' ' + time;
+    tip.append(v, t); tip.hidden = false;
+    tip.style.left = (x / svg.viewBox.baseVal.width * 100) + '%';
+  }
+  function hide() { cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); tip.hidden = true; }
+  svg.addEventListener('pointermove', e => {
+    const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
+    const x = p.matrixTransform(svg.getScreenCTM().inverse()).x;
+    let best = 0; pts.forEach((q, i) => { if (Math.abs(q[0] - x) < Math.abs(pts[best][0] - x)) best = i; });
+    show(best);
+  });
+  svg.addEventListener('pointerleave', hide); svg.addEventListener('blur', hide);
+  svg.addEventListener('focus', () => show(idx));
+  svg.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft') { show(idx - 1); e.preventDefault(); }
+    if (e.key === 'ArrowRight') { show(idx + 1); e.preventDefault(); }
+  });
+});
+</script></section>
 "@
 }
 

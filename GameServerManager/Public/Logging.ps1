@@ -51,7 +51,7 @@ function Invoke-GsmLogRotation {
 
     $days = (Get-GsmSetting).LogRetentionDays
     $cutoff = (Get-Date).Date.AddDays(-$days)
-    Get-ChildItem -Path (Get-GsmPath -Name Logs) -Include 'gsm-*.jsonl', 'status-*.jsonl' -File -Recurse |
+    Get-ChildItem -Path (Get-GsmPath -Name Logs) -Include 'gsm-*.jsonl', 'status-*.jsonl', 'stats-*.jsonl' -File -Recurse |
         Where-Object { $_.LastWriteTime -lt $cutoff } |
         ForEach-Object {
             if ($PSCmdlet.ShouldProcess($_.Name, 'Remove old log file')) {

@@ -68,6 +68,23 @@ function Invoke-GameServerMonitor {
         }
     }
 
+    # CPU/RAM of every running server, for the charts: one docker stats call per host, in parallel.
+    $statOf = @{}
+    $statsMap = @{}
+    foreach ($g in @($records | Where-Object { $stateOf[$_.Name] -and $stateOf[$_.Name].Running } | Group-Object Host)) {
+        $statsMap[$g.Name] = @(, [string[]]@($g.Group.Container))
+    }
+    if ($statsMap.Count) {
+        $statsHosts = @($knownHosts | Where-Object { $statsMap.ContainsKey($_.Name) })
+        foreach ($r in Invoke-GsmOnHost -GsmHost $statsHosts -ScriptBlock $script:HostScript.ContainerStats -ArgumentMap $statsMap) {
+            if (-not $r.Success) { continue }
+            foreach ($line in @($r.Output)) {
+                $st = if ($line) { ConvertFrom-GsmDockerStat -Line $line } else { $null }
+                if ($st) { $statOf["$($r.Host)/$($st.Container)"] = $st }
+            }
+        }
+    }
+
     $toRestart = [System.Collections.Generic.List[string]]::new()
     $toRecycle = [System.Collections.Generic.List[string]]::new()   # running but not answering: stop + start
     foreach ($rec in $records | Sort-Object Host, Name) {
@@ -125,6 +142,8 @@ function Invoke-GameServerMonitor {
         } else { $null }
         Save-GsmServerRecord -Record $rec
         Write-GsmStatusSample -HostName $rec.Host -Server $rec.Name -Status $d.Status
+        $stat = $statOf["$($rec.Host)/$($rec.Container)"]
+        if ($stat) { Write-GsmStatsSample -HostName $rec.Host -Server $rec.Name -Stat $stat }
 
         [pscustomobject]@{
             PSTypeName = 'Gsm.MonitorResult'
@@ -174,5 +193,37 @@ function Test-GameServerQuery {
                 -ArgumentList ([int[]]@($port)), $TimeoutMilliseconds
             ConvertTo-GsmQueryResult -Server $n -HostName $rec.Host -Raw @($raw)[0]
         }
+    }
+}
+
+function Get-GameServerStats {
+    <#
+    .SYNOPSIS
+        CPU and memory use of a server over time (one measurement per monitor round).
+    .DESCRIPTION
+        The monitor (scheduler or web interface) measures every running server each round with
+        docker stats and keeps the numbers with the logs (same retention). CpuPercent: 100 = one
+        full CPU core. -Now takes a fresh measurement instead of reading the history.
+    .EXAMPLE
+        Get-GameServerStats survival -Hours 6 | Measure-Object CpuPercent -Average -Maximum
+    .EXAMPLE
+        Get-GameServerStats survival -Now
+    #>
+    [CmdletBinding(DefaultParameterSetName = 'History')]
+    param(
+        [Parameter(Mandatory, Position = 0, ValueFromPipelineByPropertyName)][string]$Name,
+        [Parameter(ParameterSetName = 'History')][ValidateRange(1, 720)][int]$Hours = 24,
+        [Parameter(Mandatory, ParameterSetName = 'Now')][switch]$Now
+    )
+    process {
+        $rec = Get-GsmServerRecord -Name $Name
+        if (-not $rec) { throw "Onbekende server '$Name'." }
+        if ($Now) {
+            $lines = @(Invoke-GsmOnSingleHost -GsmHost (Get-GsmHost -Name $rec.Host) -ScriptBlock $script:HostScript.ContainerStats -ArgumentList (, [string[]]@($rec.Container)))
+            $stat = $lines | ForEach-Object { ConvertFrom-GsmDockerStat -Line $_ } | Where-Object { $_ -and $_.Container -eq $rec.Container } | Select-Object -First 1
+            if (-not $stat) { throw "Geen meting voor '$Name': draait de server?" }
+            return [pscustomobject]@{ PSTypeName = 'Gsm.StatsSample'; Time = Get-Date; CpuPercent = $stat.CpuPercent; MemoryMB = $stat.MemoryMB; MemoryLimitMB = $stat.MemoryLimitMB }
+        }
+        Read-GsmStatsSample -HostName $rec.Host -Server $Name -Since (Get-Date).AddHours(-$Hours)
     }
 }
