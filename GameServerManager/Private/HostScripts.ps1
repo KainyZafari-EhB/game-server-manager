@@ -15,11 +15,14 @@ $script:HostScript.Resources = {
     if ($onWindows) {
         $os = Get-CimInstance -ClassName Win32_OperatingSystem
         $freeMemBytes = [double]$os.FreePhysicalMemory * 1KB
+        $totalMemBytes = [double]$os.TotalVisibleMemorySize * 1KB
         $diskPath = $env:SystemDrive + '\'
     }
     else {
         $line = Get-Content '/proc/meminfo' | Where-Object { $_ -like 'MemAvailable:*' }
         $freeMemBytes = [double](($line -split '\s+')[1]) * 1KB
+        $totalLine = Get-Content '/proc/meminfo' | Where-Object { $_ -like 'MemTotal:*' }
+        $totalMemBytes = [double](($totalLine -split '\s+')[1]) * 1KB
         $diskPath = '/'
         $root = & docker info --format '{{.DockerRootDir}}' 2>$null
         if ($LASTEXITCODE -eq 0 -and $root -and (Test-Path "$root".Trim())) { $diskPath = "$root".Trim() }
@@ -27,6 +30,7 @@ $script:HostScript.Resources = {
     $drive = New-Object System.IO.DriveInfo -ArgumentList $diskPath
     [pscustomobject]@{
         FreeMemoryGB = [math]::Round($freeMemBytes / 1GB, 1)
+        TotalMemoryGB = [math]::Round($totalMemBytes / 1GB, 1)
         CpuCores     = [Environment]::ProcessorCount
         FreeDiskGB   = [math]::Round($drive.AvailableFreeSpace / 1GB, 1)
     }
@@ -87,6 +91,10 @@ $script:HostScript.CreateContainer = {
     foreach ($p in $Spec.Ports) { $a += @('-p', $p) }
     foreach ($k in $Spec.Environment.Keys) { $a += @('-e', ($k + '=' + $Spec.Environment[$k])) }
     foreach ($k in $Spec.Labels.Keys) { $a += @('--label', ($k + '=' + $Spec.Labels[$k])) }
+    # Hard memory limit: the server can never use more (no swap on top of it either).
+    if ($Spec.ContainsKey('MemoryLimitMB') -and $Spec.MemoryLimitMB) {
+        $a += @('--memory', ([string]$Spec.MemoryLimitMB + 'm'), '--memory-swap', ([string]$Spec.MemoryLimitMB + 'm'))
+    }
     if ($Spec.Entrypoint) { $a += @('--entrypoint', $Spec.Entrypoint) }
     $a += $Spec.Image
     if ($Spec.Command) { $a += @($Spec.Command) }
@@ -99,6 +107,14 @@ $script:HostScript.CreateContainer = {
         $null = & docker tag $Spec.Image $Spec.KeepAs 2>&1
     }
     "$out".Trim()
+}
+
+# Changes the memory limit of an existing container, also while it runs (no restart needed).
+$script:HostScript.SetMemoryLimit = {
+    param([string]$Container, [int]$LimitMB)
+    $m = [string]$LimitMB + 'm'
+    $out = & docker update --memory $m --memory-swap $m $Container 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Geheugenlimiet instellen mislukt: $(($out | Out-String).Trim())" }
 }
 
 $script:HostScript.StartContainer = {

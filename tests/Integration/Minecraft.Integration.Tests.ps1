@@ -67,6 +67,26 @@ Describe 'Minecraft on real Docker' -Tag 'Integration' -Skip:(-not $dockerOk) {
         $LASTEXITCODE | Should -Be 0
         (Get-GameServerBackup -Name $name).Label | Should -Contain 'pre-update'
     }
+    It 'never uses more memory than its limit, and Java starts small and may grow under it' {
+        # New server without -MemoryGB: the recommended 4 GB.
+        & docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}' $container | Should -Be "$(4GB) $(4GB)"
+        $java = "$(& docker exec $container sh -c 'cat /proc/$(pgrep -f -o java)/cmdline | tr \\0 \\040')"
+        $java | Should -BeLike '*-Xms1024M*'
+        $java | Should -BeLike '*-Xmx3072M*'
+        $java | Should -BeLike '*G1PeriodicGCInterval=60000*'
+    }
+    It 'changes the limit of a running server: same game version, world kept, ready again' {
+        $before = "$(& docker inspect -f '{{.Image}}' $container)"
+        $r = Set-GameServerMemory -Name $name -MaxGB 3 -Restart -Confirm:$false
+        $r.Restarted | Should -BeTrue
+        (Test-GameServerHealth -Name $name).Healthy | Should -BeTrue
+        & docker inspect -f '{{.HostConfig.Memory}}' $container | Should -Be "$(3GB)"
+        "$(& docker inspect -f '{{.Image}}' $container)" | Should -Be $before
+        "$(& docker exec $container sh -c 'cat /proc/$(pgrep -f -o java)/cmdline | tr \\0 \\040')" | Should -BeLike '*-Xmx2304M*'
+        & docker exec $container test -f /data/world/level.dat
+        $LASTEXITCODE | Should -Be 0
+        (Get-GameServer -Name $name).MaxMemoryGB | Should -Be 3
+    }
     It 'reports Stopped (not Crashed) after a normal stop' {
         Stop-GameServer -Name $name
         $s = Get-GameServer -Name $name

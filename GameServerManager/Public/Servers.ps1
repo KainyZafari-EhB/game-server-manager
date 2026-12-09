@@ -23,6 +23,8 @@
         [securestring]$LoginToken,
         # Turn cheats on (Unturned: needed to give items, vehicles and experience).
         [switch]$Cheats,
+        # The most memory the server may use (a hard limit); it takes what it needs up to this.
+        # Default: the game's RecommendedMemoryGB. Change later with Set-GameServerMemory.
         [ValidateRange(1, 256)][int]$MemoryGB,
         [ValidateRange(0, 1440)][int]$AutosaveMinutes = 15,
         [ValidateRange(0, 10080)][int]$BackupIntervalMinutes = 360,
@@ -67,9 +69,15 @@
     $settings = Get-GsmSetting
 
     # 1. Resources
-    if (-not $MemoryGB) { $MemoryGB = $gameProfile.MinResources.MemoryGB }
+    $minMemory = [int]$gameProfile.MinResources.MemoryGB
+    if (-not $MemoryGB) {
+        $recommended = Get-GsmOptional $gameProfile 'RecommendedMemoryGB'
+        $MemoryGB = if ($recommended) { [int]$recommended } else { 2 * $minMemory }
+    }
+    if ($MemoryGB -lt $minMemory) { throw "$($gameProfile.DisplayName) heeft minstens $minMemory GB nodig (MemoryGB is het maximum dat de server mag gebruiken)." }
+    # MemoryGB is a limit, not a reservation: the host only needs the game's minimum free now.
     $required = @{
-        MemoryGB = [math]::Max($MemoryGB, $gameProfile.MinResources.MemoryGB)
+        MemoryGB = $minMemory
         CpuCores = $gameProfile.MinResources.CpuCores
         DiskGB   = $gameProfile.MinResources.DiskGB
     }
@@ -222,6 +230,8 @@ function Get-GameServer {
             DesiredState = $rec.DesiredState
             StartedAt    = if ($container) { $container.StartedAt } else { $null }
             LastUpdate   = $rec.LastUpdate
+            # The most memory the server may use (Docker limit); it takes what it needs up to this.
+            MaxMemoryGB  = Get-GsmOptional $rec 'MemoryGB'
             BackupCopyTo = Get-GsmOptional $rec.Backup 'CopyToHost'
             UpdateAvailable = [bool]((Get-GsmOptional $rec 'UpdateCheck') -and $rec.UpdateCheck.Available)
             UpdateCheck  = Get-GsmOptional $rec 'UpdateCheck'

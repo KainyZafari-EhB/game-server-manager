@@ -270,7 +270,7 @@ details.advanced{background:var(--card);border:1px solid var(--line);border-radi
 details.danger-zone summary{color:var(--bad)}.summary{font-weight:600}button.big{padding:.6rem 1.2rem;font-size:1.05rem}
 .next{padding:.7rem .9rem;border-radius:8px;margin:0 0 .8rem;border:1px solid;border-left-width:5px}.next.ok{color:var(--ok)}.next.info{color:var(--info)}.next.warn{color:var(--warn)}.next.error{color:var(--bad)}
 .action-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.75rem}.action-card{border:1px solid var(--line);border-radius:10px;padding:.7rem .8rem;background:var(--bg)}
-.action-card fieldset{border:0;padding:0;margin:0;min-width:0}.action-card label{font-size:.85rem;margin:.4rem 0 .15rem}.action-card input,.action-card select{background:var(--card);max-width:none}.action-card button{margin-top:.6rem}
+.action-card fieldset{border:0;padding:0;margin:0;min-width:0}.action-card label{font-size:.85rem;margin:.4rem 0 .15rem}.action-card input,.action-card select{background:var(--card);max-width:none}.action-card button{margin-top:.6rem}.memory-form{margin:.4rem 0 1rem}.memory-row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}.memory-row input{width:7rem}.memory-row button{margin:0}
 .combo{position:relative;max-width:360px}.action-card .combo{max-width:none}.combo input{padding-right:2.4rem}
 .combo .combo-toggle{position:absolute;right:1px;top:1px;bottom:1px;width:2.2rem;margin:0;padding:0;border:0;border-radius:0 6px 6px 0;background:none;color:var(--muted);font-size:1rem;cursor:pointer}
 .combo-list{position:absolute;z-index:20;left:0;right:0;top:100%;margin:.2rem 0 0;padding:.25rem;list-style:none;max-height:16rem;overflow-y:auto;overscroll-behavior:contain;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 22px rgba(0,0,0,.18)}
@@ -855,10 +855,13 @@ $($grid -join '')$($xlabels -join '')<path d="$($d -join ' ')" class="line"/><li
 function Get-GsmUsageHtml {
     <#
     .SYNOPSIS
-        The "Gebruik" section of a server page: CPU and memory charts, a period choice and the
-        numbers as a table.
+        The "Gebruik" section of a server page: CPU and memory charts, a period choice, the
+        numbers as a table, and (with -MaxMemoryGB) a form for the most memory the server may use.
+    .PARAMETER RestartNeeded
+        The new limit only works after a restart (Java game that is running): the button says so.
     #>
-    param([Parameter(Mandatory)][string]$Name, [object[]]$Samples = @(), [int]$Hours = 24, [datetime]$Now = (Get-Date))
+    param([Parameter(Mandatory)][string]$Name, [object[]]$Samples = @(), [int]$Hours = 24, [datetime]$Now = (Get-Date),
+        [int]$MaxMemoryGB, [int]$MinMemoryGB = 1, [bool]$RestartNeeded)
     $n = [uri]::EscapeDataString($Name)
     $from = $Now.AddHours(-$Hours)
     $cpu = @(Select-GsmChartPoint -Points @($Samples | ForEach-Object { [pscustomobject]@{ Time = $_.Time; Value = $_.CpuPercent } }))
@@ -869,7 +872,23 @@ function Get-GsmUsageHtml {
         "<a href=`"/servers/$n`?hours=$_#gebruik`"$cls>$label</a>"
     }) -join ''
     $limit = @($Samples | Where-Object MemoryLimitMB | Select-Object -Last 1)
-    $limitText = if ($limit) { " Er is $([math]::Round($limit[0].MemoryLimitMB / 1024, 1)) GB geheugen beschikbaar." } else { '' }
+    $limitText = if ($MaxMemoryGB) { '' } elseif ($limit) { " Er is $([math]::Round($limit[0].MemoryLimitMB / 1024, 1)) GB geheugen beschikbaar." } else { '' }
+    $memoryForm = ''
+    if ($MaxMemoryGB) {
+        $last = @($Samples | Where-Object MemoryMB | Select-Object -Last 1)
+        $inUse = if ($last) { "Nu in gebruik: <b>$(E ([math]::Round($last[0].MemoryMB / 1024, 1))) GB</b> van maximaal $(E $MaxMemoryGB) GB. " } else { '' }
+        $button = if ($RestartNeeded) {
+            "<button class=`"primary`" data-busy=`"Opslaan en herstarten...`">Opslaan en herstarten</button>"
+        } else { "<button class=`"primary`" data-busy=`"Opslaan...`">Opslaan</button>" }
+        $confirm = if ($RestartNeeded) { " onsubmit=`"return confirm('De server wordt even gestopt en opnieuw gestart om het nieuwe maximum te gebruiken. Doorgaan?')`"" } else { '' }
+        $memoryForm = @"
+<form method="post" action="/servers/$n/memory" class="memory-form"$confirm>$(Get-GsmCsrfFieldHtml)
+<label for="maxMemory">Maximaal geheugen (GB)</label>
+<div class="memory-row"><input id="maxMemory" name="maxMemory" type="number" min="$MinMemoryGB" max="256" step="1" value="$MaxMemoryGB" required>$button</div>
+<div class="hint">${inUse}De server neemt alleen wat hij nodig heeft, tot dit maximum, en kan nooit meer gebruiken. Minimum voor deze game: $MinMemoryGB GB.</div>
+</form>
+"@
+    }
     $rows = foreach ($p in @(Select-GsmChartPoint -Points @($Samples | ForEach-Object { [pscustomobject]@{ Time = $_.Time; Value = $_.CpuPercent; Mem = $_.MemoryMB } }) -Max 48)) {
         $m = @($Samples | Where-Object { $_.Time -eq $p.Time } | Select-Object -First 1)
         $memText = if ($m) { [math]::Round($m[0].MemoryMB) } else { '' }
@@ -879,6 +898,7 @@ function Get-GsmUsageHtml {
     @"
 <section id="gebruik"><h2>Gebruik</h2>
 <p class="hint">Hoeveel rekenkracht en geheugen de server gebruikt, elke monitorronde gemeten. 100 % CPU is &eacute;&eacute;n volledige processorkern.$limitText</p>
+$memoryForm
 <nav class="periods">$periods</nav>
 <div class="charts">$(Get-GsmChartHtml -Id 'chart-cpu' -Title 'CPU' -Unit '%' -Points $cpu -From $from -To $Now -MinimumMax 10)$(Get-GsmChartHtml -Id 'chart-mem' -Title 'Geheugen' -Unit 'MB' -Points $mem -From $from -To $Now -MinimumMax 100)</div>
 $table

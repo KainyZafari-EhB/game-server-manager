@@ -18,12 +18,16 @@
     )
 
     Environment  = @{
-        EULA = 'TRUE'
-        TYPE = 'VANILLA'
+        EULA        = 'TRUE'
+        TYPE        = 'VANILLA'
+        # Give memory the server no longer needs back to the computer: a check every minute when it
+        # is quiet, and the heap shrinks when more than 30 % of it is free.
+        JVM_XX_OPTS = '-XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30'
     }
 
-    # Heap size passed to the JVM, filled with the server's memory in GB.
-    MemoryEnv    = @{ Name = 'MEMORY'; Format = '{0}G' }
+    # The server's memory (MemoryGB) is a hard limit. Java starts with a small heap (INIT_MEMORY) and
+    # grows it when needed (MAX_MEMORY), leaving room under the limit for Java itself.
+    JavaHeap     = @{ MaxEnv = 'MAX_MEMORY'; InitEnv = 'INIT_MEMORY' }
 
     # Minecraft has no join password; the whitelist below decides who may join.
     PasswordEnv  = $null
@@ -45,6 +49,8 @@
     }
 
     MinResources = @{ MemoryGB = 2; CpuCores = 1; DiskGB = 5 }
+    # Default limit for a new server: the most memory it may use (it takes what it needs up to this).
+    RecommendedMemoryGB = 4
 
     # What a backup contains (relative to DataPath): the worlds and the config files.
     BackupPaths  = @('world', 'world_nether', 'world_the_end', 'server.properties',

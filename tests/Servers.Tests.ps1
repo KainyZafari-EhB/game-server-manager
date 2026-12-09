@@ -62,14 +62,18 @@ Describe 'New-GameServer' {
         Get-FakeCall | Should -Contain 'create'
         $spec = Get-FakeSpec
         $spec.Environment.EULA | Should -Be 'TRUE'
-        $spec.Environment.MEMORY | Should -Be '2G'
+        # No -MemoryGB: the recommended limit, 4 GB; Java may grow to 3 GB of it.
+        $spec.MemoryLimitMB | Should -Be 4096
+        $spec.Environment.MAX_MEMORY | Should -Be '3072M'
+        (Get-GameServer -Name survival).MaxMemoryGB | Should -Be 4
         $spec.Labels.'gsm.server' | Should -Be 'survival'
     }
 
     It 'does not create anything when RAM is insufficient and says why' {
-        Set-FakeHost -FreeMemoryGB 2
+        # The limit is not reserved: only the game's minimum (2 GB) has to be free.
+        Set-FakeHost -FreeMemoryGB 1
         { New-GameServer -Name 'big' -Game 'minecraft-java' -HostName 'local' -MemoryGB 4 -WarningAction SilentlyContinue } |
-            Should -Throw '*Onvoldoende RAM: 2 GB vrij, 4 GB nodig*'
+            Should -Throw '*Onvoldoende RAM: 1 GB vrij, 2 GB nodig*'
         Get-FakeCall | Should -Not -Contain 'create'
         Get-GameServer | Should -BeNullOrEmpty
     }

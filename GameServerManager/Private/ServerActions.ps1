@@ -13,6 +13,21 @@ function Get-GsmUsedPort {
     , $used
 }
 
+function Get-GsmJavaHeap {
+    <#
+    .SYNOPSIS
+        Heap sizes for a Java server under a memory limit: the heap may grow to the limit minus room
+        for Java itself (a quarter, at least 512 MB and at most 1.5 GB), and starts small.
+    .EXAMPLE
+        Get-GsmJavaHeap -MemoryGB 4    # MaxMB 3072, InitMB 1024
+    #>
+    param([Parameter(Mandatory)][ValidateRange(1, 1024)][int]$MemoryGB)
+    $total = $MemoryGB * 1024
+    $room = [int][math]::Min(1536, [math]::Max(512, [math]::Round($total / 4)))
+    $max = [int][math]::Max(512, $total - $room)
+    [pscustomobject]@{ MaxMB = $max; InitMB = [int][math]::Min(1024, [math]::Floor($max / 2)); LimitMB = $total }
+}
+
 function Get-GsmImageTag {
     # The server's own tags for its image: 'current' (in use) and 'previous' (to roll back to).
     param([Parameter(Mandatory)][string]$Name, [ValidateSet('current', 'previous')][string]$Which = 'current')
@@ -45,8 +60,16 @@ function New-GsmContainerSpec {
     if ($envDefaults) {
         foreach ($k in $envDefaults.Keys) { $environment[$k] = Expand-GsmProfileValue -Value ([string]$envDefaults[$k]) -ServerName $Name }
     }
+    # MemoryGB is the most the server may use. Java games (JavaHeap) start with a small heap that
+    # grows when needed, up to what fits under the limit; older profiles give a fixed size (MemoryEnv).
+    $javaHeap = Get-GsmOptional $GameProfile 'JavaHeap'
     $memoryEnv = Get-GsmOptional $GameProfile 'MemoryEnv'
-    if ($memoryEnv -and $MemoryGB) { $environment[$memoryEnv.Name] = $memoryEnv.Format -f $MemoryGB }
+    if ($javaHeap -and $MemoryGB) {
+        $heap = Get-GsmJavaHeap -MemoryGB $MemoryGB
+        $environment[$javaHeap.MaxEnv] = "$($heap.MaxMB)M"
+        if (Get-GsmOptional $javaHeap 'InitEnv') { $environment[$javaHeap.InitEnv] = "$($heap.InitMB)M" }
+    }
+    elseif ($memoryEnv -and $MemoryGB) { $environment[$memoryEnv.Name] = $memoryEnv.Format -f $MemoryGB }
     $passwordEnv = Get-GsmOptional $GameProfile 'PasswordEnv'
     if ($Password -and $passwordEnv) { $environment[$passwordEnv] = $Password }
     $command = Get-GsmOptional $GameProfile 'Command'
@@ -59,6 +82,7 @@ function New-GsmContainerSpec {
         Interactive   = [bool](Get-GsmOptional $GameProfile 'Interactive')
         Ports         = @($Ports | ForEach-Object { "$($_.HostPort):$($_.ContainerPort)/$($_.Protocol)" })
         Environment   = $environment
+        MemoryLimitMB = if ($MemoryGB) { $MemoryGB * 1024 } else { 0 }
         Labels        = @{ 'gsm.managed' = 'true'; 'gsm.server' = $Name; 'gsm.game' = $GameProfile.Id }
         KeepAs        = Get-GsmImageTag -Name $Name -Which current
         Entrypoint    = Get-GsmOptional $GameProfile 'Entrypoint'
@@ -189,7 +213,7 @@ function Reset-GsmServerContainer {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
     param([Parameter(Mandatory)]$Record, [Parameter(Mandatory)]$GameProfile, [Parameter(Mandatory)][string]$Image, [switch]$NoPull)
     $gsmHost = Get-GsmHost -Name $Record.Host
-    $spec = New-GsmContainerSpec -Name $Record.Name -GameProfile $GameProfile -Ports @($Record.Ports) -MemoryGB ([int]$Record.MemoryGB) -Password $Record.Password -Image $Image -NoPull:$NoPull
+    $spec = New-GsmContainerSpec -Name $Record.Name -GameProfile $GameProfile -Ports @($Record.Ports) -MemoryGB ([int](Get-GsmOptional $Record 'MemoryGB')) -Password (Get-GsmOptional $Record 'Password') -Image $Image -NoPull:$NoPull
     Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.RemoveContainer -ArgumentList $Record.Container, $Record.Volume, $false | Out-Null
     $id = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.CreateContainer -ArgumentList @(, $spec)
     $fresh = Get-GsmServerRecord -Name $Record.Name

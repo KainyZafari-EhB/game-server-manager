@@ -64,6 +64,16 @@ function Test-GsmGameProfile {
         if ("$($steam['SteamCmd'])" -notmatch '^/[A-Za-z0-9._/-]+$') { $problems.Add('Steam.SteamCmd moet een absoluut pad in de container zijn') }
         if ($steam['User'] -and "$($steam['User'])" -notmatch '^[a-z_][a-z0-9_-]{0,31}$') { $problems.Add('Steam.User is geen geldige gebruikersnaam') }
     }
+    $rec = $GameProfile['RecommendedMemoryGB']
+    if ($null -ne $rec -and ("$rec" -notmatch '^\d{1,3}$' -or ($GameProfile['MinResources'] -and [int]$rec -lt [int]$GameProfile.MinResources.MemoryGB))) {
+        $problems.Add('RecommendedMemoryGB moet een getal zijn, minstens MinResources.MemoryGB')
+    }
+    $javaHeap = $GameProfile['JavaHeap']
+    if ($javaHeap) {
+        foreach ($k in 'MaxEnv', 'InitEnv') {
+            if (($k -eq 'MaxEnv' -or $javaHeap[$k]) -and "$($javaHeap[$k])" -notmatch '^[A-Z_][A-Z0-9_]*$') { $problems.Add("JavaHeap.$k moet de naam van een omgevingsvariabele zijn") }
+        }
+    }
     $catalogs = $GameProfile['Catalogs']
     if ($catalogs) {
         foreach ($c in $catalogs.Keys) {

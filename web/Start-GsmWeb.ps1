@@ -181,8 +181,8 @@ $hostHtml</section>
 
 <details class="advanced"><summary>Geavanceerde instellingen <span class="hint">(niet nodig: de standaardwaarden werken)</span></summary>
 <div class="grid">
-<div><label for="memory">Geheugen in GB</label><input id="memory" name="memory" type="number" min="1" max="256" placeholder="minimum van de game">
-<div class="hint">Meer geheugen helpt bij veel spelers.</div></div>
+<div><label for="memory">Maximaal geheugen in GB</label><input id="memory" name="memory" type="number" min="1" max="256" placeholder="aanbevolen voor de game">
+<div class="hint">De server neemt alleen wat hij nodig heeft, tot dit maximum. Leeg: Minecraft en Unturned 4 GB, Factorio 2 GB. Later te wijzigen.</div></div>
 <div><label for="port">Poort</label><input id="port" name="port" type="number" min="1" max="65535" placeholder="automatisch">
 <div class="hint" id="portHint"></div></div>
 <div><label for="autosave">Automatisch opslaan, elke ... minuten</label><input id="autosave" name="autosave" type="number" min="0" value="15">
@@ -371,7 +371,10 @@ form.addEventListener('input', update); form.addEventListener('change', update);
         $copyHtml = Get-GsmBackupCopyHtml -Name $name -OtherHosts $otherHosts -CopyTo $s.BackupCopyTo -Copies $copies -CopiesError $copiesError
         $hours = [int]"0$($WebEvent.Query['hours'])"
         if ($hours -notin 1, 6, 24, 168) { $hours = 24 }
-        $usageHtml = try { Get-GsmUsageHtml -Name $name -Samples @(Get-GameServerUsage -Name $name -Hours $hours) -Hours $hours } catch { "<section><h2>Gebruik</h2><div class=`"flash error`">$(E $_.Exception.Message)</div></section>" }
+        $memProfile = Get-GameProfile -Id $s.Game
+        $javaGame = [bool]((Get-GsmWebProperty $memProfile 'JavaHeap') -or (Get-GsmWebProperty $memProfile 'MemoryEnv'))
+        $memArgs = @{ MaxMemoryGB = [int]$s.MaxMemoryGB; MinMemoryGB = [int]$memProfile.MinResources.MemoryGB; RestartNeeded = ($javaGame -and $s.Status -in 'Running', 'Recovered', 'Unresponsive', 'Starting', 'NotReady') }
+        $usageHtml = try { Get-GsmUsageHtml -Name $name -Samples @(Get-GameServerUsage -Name $name -Hours $hours) -Hours $hours @memArgs } catch { "<section><h2>Gebruik</h2><div class=`"flash error`">$(E $_.Exception.Message)</div></section>" }
         $logs = @(Get-GsmLog -Server $name -Since (Get-Date).AddDays(-2) -First 6)
         $lrows = foreach ($l in $logs) {
             "<tr class=`"$(Get-GsmLevelClass $l.level)`"><td class=`"time`" data-label=`"Tijd`">$(E ([datetime]$l.timestamp).ToString('dd/MM HH:mm:ss'))</td><td data-label=`"Niveau`">$(E $l.level)</td><td data-label=`"Gebruiker`">$(E $l.user)</td><td data-label=`"Bericht`">$(E $l.message)</td></tr>"
@@ -480,6 +483,21 @@ $(Get-GsmMoveHtml -Name $name -OtherHosts $otherHosts)
         }
         catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message }
         Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))#versie"
+    }
+
+    # The most memory a server may use. A running Java server (Minecraft) restarts for it.
+    Add-PodeRoute -Method Post -Path '/servers/:name/memory' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $name = $WebEvent.Parameters['name']
+        $gb = 0
+        if (-not [int]::TryParse("$($WebEvent.Data['maxMemory'])", [ref]$gb) -or $gb -lt 1 -or $gb -gt 256) {
+            Add-PodeFlashMessage -Name 'error' -Message 'Vul een aantal GB in tussen 1 en 256.'
+        }
+        else {
+            try { $r = Set-GameServerMemory -Name $name -MaxGB $gb -Restart -Confirm:$false; Add-PodeFlashMessage -Name 'info' -Message $r.Message }
+            catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message }
+        }
+        Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))#gebruik"
     }
 
     Add-PodeRoute -Method Post -Path '/servers/:name/update-check' -Authentication Login -ScriptBlock {
