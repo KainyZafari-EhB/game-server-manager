@@ -101,6 +101,15 @@ Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
         Initialize-GsmWebRequest
         $servers = @()
         try { $servers = @(Get-GameServer) } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message }
+        $events = @(Get-GsmLog -Since (Get-Date).AddDays(-1) | Where-Object { $_.level -in 'WARNING', 'ERROR' } | Select-Object -First 5)
+        $body = Get-GsmHomeHtml -Servers $servers -GameNames (Get-GsmGameNameMap) -Events $events
+        Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title 'Start' -Body $body -Active '/')
+    }
+
+    Add-PodeRoute -Method Get -Path '/servers' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $servers = @()
+        try { $servers = @(Get-GameServer) } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message }
         $gameNames = Get-GsmGameNameMap
         $rows = foreach ($s in $servers) {
             $n = [uri]::EscapeDataString($s.Name)
@@ -114,7 +123,7 @@ Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
         $body = "<div class=`"toolbar`"><p class=`"lead`">Hier zie je al je gameservers. Klik op een naam voor de details en om te zien hoe spelers verbinden.</p><a class=`"button primary`" href=`"/servers/new`">+ Nieuwe server</a></div>" +
             "<section id=`"servers`" data-live><table class=`"cards`"><thead><tr><th>Naam</th><th>Game</th><th>Host</th><th>Status</th><th>Poorten</th><th></th></tr></thead><tbody>$($rows -join '')</tbody></table>" +
             "<p class=`"hint`">Wordt elke 15 seconden vanzelf bijgewerkt.</p></section>"
-        Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title 'Servers' -Body $body -Active '/')
+        Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title 'Servers' -Body $body -Active '/servers')
     }
 
     Add-PodeRoute -Method Get -Path '/servers/new' -Authentication Login -ScriptBlock {
@@ -428,7 +437,8 @@ $(Get-GsmMoveHtml -Name $name -OtherHosts $otherHosts)
             $name = $WebEvent.Parameters['name']
             $run = [scriptblock]::Create($action.Run.ToString())
             Invoke-GsmWebAction -Success "Server '$name' $($action.Ok)." -ScriptBlock { & $run $name } | Out-Null
-            $back = if ($WebEvent.Request.Headers['Referer'] -match '/servers/[^/]+$') { "/servers/$([uri]::EscapeDataString($name))" } else { '/' }
+            $referer = "$($WebEvent.Request.Headers['Referer'])"
+            $back = if ($referer -match '/servers/[^/]+$') { "/servers/$([uri]::EscapeDataString($name))" } elseif ($referer -match '/servers$') { '/servers' } else { '/' }
             Move-PodeResponseUrl -Url $back
         }
     }
@@ -590,12 +600,17 @@ $(Get-GsmMoveHtml -Name $name -OtherHosts $otherHosts)
         if (-not $file -or $file -cnotmatch '^[a-z0-9][a-z0-9-]*\.md$' -or -not (Test-Path (Join-Path $docs $file))) {
             Set-PodeResponseStatus -Code 404; return
         }
-        $md = ConvertFrom-Markdown -Path (Join-Path $docs $file)
         # Links to other sites open in a new tab, so the server page stays open.
-        $html = $md.Html -replace '<a href="(https?://[^"]+)"', '<a href="$1" target="_blank" rel="noopener"'
-        $title = if ($html -match '<h1[^>]*>(.*?)</h1>') { [System.Net.WebUtility]::HtmlDecode($Matches[1]) } else { 'Uitleg' }
-        $html = $html -replace '(?s)<h1[^>]*>.*?</h1>', ''
-        Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title $title -Body "<section class=`"guide`">$html</section>")
+        $guide = ConvertTo-GsmGuideHtml -Path (Join-Path $docs $file)
+        Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title $guide.Title -Body "<section class=`"guide`">$($guide.Html)</section>")
+    }
+
+    # How to use the web interface on a phone: the live address on top, then docs/gsm-verbinden.md.
+    Add-PodeRoute -Method Get -Path '/help/gsm' -Authentication Login -ArgumentList $docsPath, $Address, $Port -ScriptBlock {
+        param($docs, $listen, $webPort)
+        $guide = ConvertTo-GsmGuideHtml -Path (Join-Path $docs 'gsm-verbinden.md')
+        $live = Get-GsmPhoneAccessHtml -ListenAddress $listen -Port $webPort -LanAddresses @(Get-GsmLanAddress)
+        Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title $guide.Title -Body "$live<section class=`"guide`">$($guide.Html)</section>")
     }
 
     Add-PodeRoute -Method Get -Path '/help/gslt' -Authentication Login -ScriptBlock {

@@ -352,3 +352,57 @@ Describe 'Move section' {
         $html | Should -BeLike '*action="/servers/mc/move"*confirm(*<option value="pc2">pc2</option>*'
     }
 }
+
+Describe 'Start page' {
+    BeforeAll {
+        $script:servers = @(
+            [pscustomobject]@{ Name = 'mc'; Game = 'minecraft-java'; Host = 'local'; Status = 'Running'; Players = '2/20'; Error = $null }
+            [pscustomobject]@{ Name = 'ut'; Game = 'unturned'; Host = 'local'; Status = 'Stopped'; Players = $null; Error = $null }
+            [pscustomobject]@{ Name = 'fac'; Game = 'factorio'; Host = 'pc2'; Status = 'Crashed'; Players = $null; Error = 'exit code 1' }
+        )
+    }
+    It 'counts running, stopped and problem servers' {
+        $html = Get-GsmHomeHtml -Servers $servers -GameNames @{ 'minecraft-java' = 'Minecraft (Java Edition)' }
+        $html | Should -BeLike '*<b>1</b><span>draaien</span>*<b>1</b><span>gestopt</span>*tile bad*<b>1</b><span>probleem</span>*'
+    }
+    It 'lists servers that need attention first, with the reason' {
+        $html = Get-GsmHomeHtml -Servers $servers
+        $html | Should -BeLike '*id="aandacht"*href="/servers/fac"*exit code 1*'
+    }
+    It 'shows every server as a card with its buttons and a link to joining' {
+        $html = Get-GsmHomeHtml -Servers $servers -GameNames @{ 'minecraft-java' = 'Minecraft (Java Edition)' }
+        $html | Should -BeLike '*class="card"*Minecraft (Java Edition)*2/20 spelers*action="/servers/mc/stop"*href="/servers/mc#join"*'
+        $html | Should -BeLike '*action="/servers/ut/start"*'
+    }
+    It 'has no attention box when all is well, and a hint without servers or warnings' {
+        $html = Get-GsmHomeHtml -Servers @($servers[0])
+        $html | Should -Not -BeLike '*id="aandacht"*'
+        $html | Should -BeLike '*Geen waarschuwingen*'
+        Get-GsmHomeHtml | Should -BeLike '*nog geen servers*'
+    }
+    It 'shows the latest warnings and links to the phone guide' {
+        $e = [pscustomobject]@{ timestamp = '2026-12-09T10:00:00'; level = 'ERROR'; server = 'mc'; message = 'Back-up <mislukt>' }
+        $html = Get-GsmHomeHtml -Servers $servers -Events $e
+        $html | Should -BeLike '*class="bad"*Back-up &lt;mislukt&gt;*'
+        $html | Should -BeLike '*href="/help/gsm"*'
+    }
+}
+
+Describe 'Phone guide' {
+    It 'warns when the web interface only listens on this computer' {
+        Get-GsmPhoneAccessHtml -ListenAddress 'localhost' -Port 8765 -LanAddresses '192.168.0.185' | Should -BeLike '*flash warn*-Address 0.0.0.0*'
+    }
+    It 'shows the address to type on the phone' {
+        Get-GsmPhoneAccessHtml -ListenAddress '0.0.0.0' -Port 8765 -LanAddresses '192.168.0.185' | Should -BeLike '*http://192.168.0.185:8765*'
+        Get-GsmPhoneAccessHtml -ListenAddress '0.0.0.0' -Port 8765 | Should -BeLike '*Geen adres*'
+    }
+    It 'only returns home network addresses' {
+        foreach ($ip in @(Get-GsmLanAddress)) { $ip | Should -Match '^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)' }
+    }
+    It 'renders the guide from docs/ with its title apart' {
+        $g = ConvertTo-GsmGuideHtml -Path (Join-Path $PSScriptRoot '..' 'docs' 'gsm-verbinden.md')
+        $g.Title | Should -Be 'De webinterface op je gsm gebruiken'
+        $g.Html | Should -Not -BeLike '*<h1*'
+        $g.Html | Should -BeLike '*New-NetFirewallRule*'
+    }
+}

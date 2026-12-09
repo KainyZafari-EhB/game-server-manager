@@ -162,12 +162,12 @@ staat er een stap-voor-stap uitleg in [docs/minecraft-internet.md](docs/minecraf
 port forwarding (en hoe je ziet of je provider dat toelaat) of een tunnel. De webinterface toont
 dezelfde uitleg via *Verbinden → Via internet* (het profiel verwijst ernaar met `InternetGuide`).
 
-Webinterface en rapporten:
+Webinterface en rapporten. De startpagina toont hoeveel servers draaien, welke aandacht nodig hebben, elke server als kaartje met start/stop, en de laatste waarschuwingen. Hoe je de webinterface op je gsm gebruikt, staat in [docs/gsm-verbinden.md](docs/gsm-verbinden.md) en in de webinterface onder *Op je gsm gebruiken*.
 
 ```powershell
 Set-GsmWebUser -UserName kainy -Password (Read-Host -AsSecureString 'Wachtwoord')   # eenmalig
 ./web/Start-GsmWeb.ps1                     # http://localhost:8765, draait ook de scheduler
-./web/Start-GsmWeb.ps1 -Address 0.0.0.0    # bereikbaar vanaf andere apparaten in het netwerk
+./web/Start-GsmWeb.ps1 -Address 0.0.0.0    # bereikbaar vanaf andere apparaten in het netwerk (gsm: zie docs/gsm-verbinden.md)
 
 Set-GsmNotification -DiscordWebhookUrl 'https://discord.com/api/webhooks/...'   # meldingen naar een Discord-kanaal
 Send-GsmTestNotification                   # komt het bericht aan?

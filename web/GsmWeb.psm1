@@ -210,7 +210,7 @@ function ConvertTo-GsmPage {
     }
     $nav = ''
     if ($user) {
-        $links = [ordered]@{ '/' = 'Servers'; '/servers/new' = 'Nieuwe server'; '/hosts' = 'Hosts'; '/logs' = 'Logs'; '/reports' = 'Rapporten'; '/notifications' = 'Meldingen' }
+        $links = [ordered]@{ '/' = 'Start'; '/servers' = 'Servers'; '/servers/new' = 'Nieuwe server'; '/hosts' = 'Hosts'; '/logs' = 'Logs'; '/reports' = 'Rapporten'; '/notifications' = 'Meldingen' }
         $items = foreach ($k in $links.Keys) {
             $cls = if ($k -eq $Active) { ' class="active"' } else { '' }
             "<a href=`"$k`"$cls>$($links[$k])</a>"
@@ -244,7 +244,7 @@ td.time{white-space:nowrap}.actions{display:flex;flex-wrap:wrap;gap:.35rem}butto
 @media (max-width:700px){main{padding:.5rem}table.cards thead{display:none}table.cards tr{display:block;padding:.6rem 0;border-bottom:1px solid var(--line)}
 table.cards td{display:flex;gap:.6rem;border:0;padding:.2rem .3rem}table.cards td[data-label]::before{content:attr(data-label);min-width:6.5rem;color:var(--muted);font-size:.85rem;font-weight:600}
 nav .user{margin-left:0;width:100%}}
-.lead{font-size:1.02rem;margin:.2rem 0 1rem}.toolbar{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;justify-content:space-between}.toolbar .lead{margin:0}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem;margin-bottom:1rem}.tile{display:flex;flex-direction:column;align-items:center;padding:.7rem .4rem;border:1px solid var(--line);border-radius:10px;color:var(--text);text-decoration:none;background:var(--bg)}.tile b{font-size:1.8rem;line-height:1.1}.tile span{color:var(--muted);font-size:.85rem}.tile.bad{border-color:var(--bad)}.tile.bad b{color:var(--bad)}.cardgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.7rem}.card{border:1px solid var(--line);border-radius:10px;padding:.7rem;display:flex;flex-direction:column;gap:.35rem}.card-head{display:flex;justify-content:space-between;align-items:center;gap:.5rem}.card .actions button{padding:.55rem .9rem}.card a.more{font-size:.85rem}ul.quick{list-style:none;padding:0;margin:0}ul.quick li{padding:.55rem 0;border-bottom:1px solid var(--line)}ul.quick li:last-child{border:0}#aandacht ul{margin:.3rem 0 0;padding-left:1.1rem}code.big{font-size:1.1rem;user-select:all}.lead{font-size:1.02rem;margin:.2rem 0 1rem}.toolbar{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;justify-content:space-between}.toolbar .lead{margin:0}
 a.button{display:inline-block;padding:.45rem .9rem;border-radius:6px;text-decoration:none;font-weight:600}a.button.primary{background:var(--accent);color:#fff}
 .step h2{display:flex;align-items:center;gap:.6rem;font-size:1.15rem;margin:.2rem 0 .6rem}.num{display:inline-flex;align-items:center;justify-content:center;width:1.8rem;height:1.8rem;border-radius:50%;background:var(--accent);color:#fff;font-size:.95rem;flex:none}
 .optional{font-size:.8rem;font-weight:500;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:.05rem .5rem}
@@ -466,6 +466,117 @@ function Get-GsmMoveHtml {
         "<label for=`"destination`">Naar</label> <select id=`"destination`" name=`"destination`">$options</select> <button data-busy=`"Verplaatsen... (dit kan enkele minuten duren)`">Verplaatsen</button></form>"
     }
     "<details class=`"advanced`" id=`"verplaatsen`"><summary>Naar een andere computer verplaatsen</summary>$inner</details>"
+}
+
+function Get-GsmHomeHtml {
+    <#
+    .SYNOPSIS
+        The start page: counters, servers that need attention, every server as a card with its
+        main buttons, the latest warnings, and links to what is needed most.
+    #>
+    param(
+        [object[]]$Servers = @(),
+        [hashtable]$GameNames = @{},
+        [object[]]$Events = @()
+    )
+    $problemStatus = 'Crashed', 'Unresponsive', 'Missing', 'Unknown'
+    $running = @($Servers | Where-Object Status -in 'Running', 'Recovered').Count
+    $problems = @($Servers | Where-Object Status -in $problemStatus)
+    $stopped = $Servers.Count - $running - $problems.Count
+
+    $tiles = "<div class=`"tiles`">" +
+        "<a class=`"tile`" href=`"/servers`"><b>$running</b><span>draaien</span></a>" +
+        "<a class=`"tile`" href=`"/servers`"><b>$stopped</b><span>gestopt</span></a>" +
+        "<a class=`"tile$(if ($problems.Count) { ' bad' })`" href=`"#aandacht`"><b>$($problems.Count)</b><span>$(if ($problems.Count -eq 1) { 'probleem' } else { 'problemen' })</span></a></div>"
+
+    $attention = ''
+    if ($problems.Count) {
+        $items = foreach ($s in $problems) {
+            $n = [uri]::EscapeDataString($s.Name)
+            $why = if ($s.Error) { " <span class=`"hint`">$(E $s.Error)</span>" } else { '' }
+            "<li><a href=`"/servers/$n`"><b>$(E $s.Name)</b></a> $(Get-GsmBadgeHtml $s.Status)$why</li>"
+        }
+        $attention = "<div id=`"aandacht`" class=`"flash error`"><b>Aandacht nodig</b><ul>$($items -join '')</ul></div>"
+    }
+
+    $cards = foreach ($s in $Servers) {
+        $n = [uri]::EscapeDataString($s.Name)
+        $game = if ($GameNames.ContainsKey($s.Game)) { $GameNames[$s.Game] } else { $s.Game }
+        $players = if ($s.Players) { "<span class=`"hint`">$(E $s.Players) spelers</span>" } else { '' }
+        "<div class=`"card`"><div class=`"card-head`"><a href=`"/servers/$n`"><b>$(E $s.Name)</b></a> $(Get-GsmBadgeHtml $s.Status)</div>" +
+        "<div class=`"hint`">$(E $game) &middot; $(E $s.Host)</div>$players" +
+        "$(Get-GsmServerActionHtml -Name $s.Name -Status $s.Status)<a class=`"more`" href=`"/servers/$n#join`">Hoe verbinden?</a></div>"
+    }
+    if (-not $cards) {
+        $cards = '<p class="muted">Je hebt nog geen servers. Klik op <b>+ Nieuwe server</b> om je eerste server te maken.</p>'
+    }
+
+    $eventRows = foreach ($e in $Events) {
+        "<tr class=`"$(Get-GsmLevelClass $e.level)`"><td class=`"time`" data-label=`"Tijd`">$(E ([datetime]$e.timestamp).ToString('dd/MM HH:mm'))</td><td data-label=`"Server`">$(E $e.server)</td><td data-label=`"Bericht`">$(E $e.message)</td></tr>"
+    }
+    $eventsHtml = if ($eventRows) { "<table class=`"cards`"><tbody>$($eventRows -join '')</tbody></table>" }
+                  else { '<p class="hint">Geen waarschuwingen of fouten in de laatste 24 uur.</p>' }
+
+    @"
+<div class="toolbar"><p class="lead">Je gameservers in &eacute;&eacute;n oogopslag.</p><a class="button primary" href="/servers/new">+ Nieuwe server</a></div>
+<section id="overzicht" data-live>$tiles$attention<div class="cardgrid">$($cards -join '')</div>
+<p class="hint">Wordt elke 15 seconden vanzelf bijgewerkt.</p></section>
+<section id="meldingen"><h2>Laatste waarschuwingen</h2>$eventsHtml<p><a href="/logs">Alle logs</a></p></section>
+<section id="snel"><h2>Snel naar</h2><ul class="quick">
+<li><a href="/help/gsm">Op je gsm gebruiken</a> <span class="hint">adres en stappen</span></li>
+<li><a href="/notifications">Meldingen in Discord</a> <span class="hint">bericht bij een crash of mislukte back-up</span></li>
+<li><a href="/hosts">Hosts</a> <span class="hint">computers waarop servers draaien</span></li>
+<li><a href="/reports">Rapporten</a> <span class="hint">uptime, crashes en back-ups per dag</span></li>
+</ul></section>
+"@
+}
+
+function Get-GsmLanAddress {
+    <#
+    .SYNOPSIS
+        This computer's IPv4 addresses in a home network (10.x, 172.16-31.x, 192.168.x), without
+        Docker's and other virtual adapters: the addresses a phone on the same Wi-Fi can use.
+    #>
+    $virtual = '^(docker|br-|veth|virbr|vmnet|vboxnet|tailscale|zt|wg|lo)'
+    foreach ($nic in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+        if ($nic.OperationalStatus -ne 'Up' -or $nic.Name -match $virtual -or $nic.Description -match 'Hyper-V|VirtualBox|VMware|WSL') { continue }
+        foreach ($a in $nic.GetIPProperties().UnicastAddresses) {
+            $ip = $a.Address
+            if ($ip.AddressFamily -ne 'InterNetwork') { continue }
+            $b = $ip.GetAddressBytes()
+            if ($b[0] -eq 10 -or ($b[0] -eq 172 -and $b[1] -ge 16 -and $b[1] -le 31) -or ($b[0] -eq 192 -and $b[1] -eq 168)) { $ip.ToString() }
+        }
+    }
+}
+
+function Get-GsmPhoneAccessHtml {
+    <#
+    .SYNOPSIS
+        The live part of the phone guide: the address to type on the phone, or a warning when the
+        web interface only listens on this computer.
+    #>
+    param([string]$ListenAddress = 'localhost', [int]$Port = 8765, [string[]]$LanAddresses = @())
+    if ($ListenAddress -in 'localhost', '127.0.0.1', '::1', '[::1]') {
+        return "<div class=`"flash warn`"><b>Nu nog niet bereikbaar vanaf je gsm.</b> De webinterface luistert alleen op deze computer ($(E $ListenAddress)). " +
+            "Stop hem en start hem opnieuw met <code>./web/Start-GsmWeb.ps1 -Address 0.0.0.0</code> (stap 1 hieronder).</div>"
+    }
+    if (-not $LanAddresses) {
+        return "<div class=`"flash warn`">Geen adres in een thuisnetwerk gevonden. Zoek het IP-adres van deze computer op (stap 3 hieronder) en typ <code>http://&lt;adres&gt;:$Port</code> op je gsm.</div>"
+    }
+    $urls = ($LanAddresses | ForEach-Object { "<code class=`"big`">http://$(E $_):$Port</code>" }) -join ' of '
+    "<div class=`"flash info`"><b>Typ dit op je gsm:</b> $urls<div class=`"hint`">Je gsm moet op dezelfde wifi zitten als deze computer.</div></div>"
+}
+
+function ConvertTo-GsmGuideHtml {
+    <#
+    .SYNOPSIS
+        A guide from docs/ (Markdown) as HTML for a help page: links to other sites open in a new
+        tab, and the title (first heading) is returned apart.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+    $html = (ConvertFrom-Markdown -Path $Path).Html -replace '<a href="(https?://[^"]+)"', '<a href="$1" target="_blank" rel="noopener"'
+    $title = if ($html -match '<h1[^>]*>(.*?)</h1>') { [System.Net.WebUtility]::HtmlDecode($Matches[1]) } else { 'Uitleg' }
+    [pscustomobject]@{ Title = $title; Html = ($html -replace '(?s)<h1[^>]*>.*?</h1>', '') }
 }
 
 function Get-GsmNiceMax {

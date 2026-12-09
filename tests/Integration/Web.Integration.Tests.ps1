@@ -92,7 +92,7 @@ Describe 'Web interface over HTTP' -Tag 'Integration' -Skip:(-not $canRun) {
     }
 
     Context 'Every page opens' {
-        It '<_> answers 200 with the menu' -TestCases @('/', '/servers/new', '/hosts', '/logs', '/reports', '/notifications', '/help/gslt', '/help/internet/minecraft-java') {
+        It '<_> answers 200 with the menu' -TestCases @('/', '/servers', '/servers/new', '/help/gsm', '/hosts', '/logs', '/reports', '/notifications', '/help/gslt', '/help/internet/minecraft-java') {
             $r = Get-Page $_
             $r.StatusCode | Should -Be 200
             Get-FinalPath $r | Should -Be $_
