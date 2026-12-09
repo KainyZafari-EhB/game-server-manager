@@ -59,7 +59,8 @@ Extra's uit het voorstel:
 | Centrale logs met filter | Gedaan: pagina *Logs* (alle hosts, filter op niveau, host, server en aantal dagen) |
 | Integratietests | Gedaan: Minecraft, Unturned, de webinterface over HTTP, en een tweede host via SSH |
 | Healthcheck via Steam-query (A2S) | Gedaan: `Test-GameServerQuery`; de monitor vraagt elke ronde de spelers op. Antwoordt een geladen server niet meer, dan wordt hij *Reageert niet* en daarna herstart (getest door de container te pauzeren) |
-| Updates met rollback, Discord-meldingen, CPU/RAM-grafieken, back-ups naar een andere host, servers verplaatsen, extra games | Niet gedaan |
+| Discord-meldingen | Gedaan: `Set-GsmNotification` of de pagina *Meldingen*. Een bericht bij een crash, herstart, server die niet reageert of weer online is, mislukte back-up en (later) updates; per soort aan of uit |
+| Updates met rollback, CPU/RAM-grafieken, back-ups naar een andere host, servers verplaatsen, extra games | Niet gedaan |
 
 ## Vereisten
 
@@ -158,6 +159,9 @@ Webinterface en rapporten:
 Set-GsmWebUser -UserName kainy -Password (Read-Host -AsSecureString 'Wachtwoord')   # eenmalig
 ./web/Start-GsmWeb.ps1                     # http://localhost:8765, draait ook de scheduler
 ./web/Start-GsmWeb.ps1 -Address 0.0.0.0    # bereikbaar vanaf andere apparaten in het netwerk
+
+Set-GsmNotification -DiscordWebhookUrl 'https://discord.com/api/webhooks/...'   # meldingen naar een Discord-kanaal
+Send-GsmTestNotification                   # komt het bericht aan?
 
 New-GsmReport                              # HTML-rapport per host van vandaag (de scheduler maakt elke dag dat van gisteren)
 Get-GsmReport

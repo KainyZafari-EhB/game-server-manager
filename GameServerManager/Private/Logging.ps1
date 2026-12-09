@@ -28,9 +28,9 @@ function Write-GsmLog {
         [string]$Result
     )
 
-    $minLevel = (Get-GsmSetting).LogLevel
+    $settings = Get-GsmSetting
+    $minLevel = $settings.LogLevel
     if (-not $script:GsmLogLevels.ContainsKey($minLevel)) { $minLevel = 'INFO' }
-    if ($script:GsmLogLevels[$Level] -lt $script:GsmLogLevels[$minLevel]) { return }
 
     $now = Get-Date
     $entry = [ordered]@{
@@ -43,6 +43,10 @@ function Write-GsmLog {
         result    = $Result
         message   = $Message
     }
+    # Discord, also for events below the log level (e.g. 'weer online' while only warnings are logged).
+    Invoke-GsmNotification -Entry ([pscustomobject]$entry) -Settings $settings
+    if ($script:GsmLogLevels[$Level] -lt $script:GsmLogLevels[$minLevel]) { return }
+
     $line = $entry | ConvertTo-Json -Compress
     # One folder per host (logs/<host>/), with its own daily files and rotation.
     $dir = Get-GsmLogFolder -HostName $HostName

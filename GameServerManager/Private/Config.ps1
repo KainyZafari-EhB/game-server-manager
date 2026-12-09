@@ -18,6 +18,8 @@ $script:DefaultSettings = [ordered]@{
     # Backups are kept per host in this Docker volume; HelperImage runs tar.
     Backup                     = [ordered]@{ Volume = 'gsm-backups'; HelperImage = 'alpine:3.20' }
     Ssh                        = [ordered]@{ Options = [ordered]@{} }
+    # Discord webhook for messages about crashes, restarts, failed backups (Set-GsmNotification).
+    Notifications              = [ordered]@{ DiscordWebhookUrl = ''; Events = @('Monitor/Restarting', 'Monitor/GaveUp', 'Monitor/Recovered', 'Monitor/Unresponsive', 'Monitor/Missing', 'Monitor/Unknown', 'Backup/Failed', 'Autosave/Failed', 'Update/Success', 'Update/RolledBack') }
 }
 
 function Get-GsmConfigRoot {

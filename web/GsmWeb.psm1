@@ -210,7 +210,7 @@ function ConvertTo-GsmPage {
     }
     $nav = ''
     if ($user) {
-        $links = [ordered]@{ '/' = 'Servers'; '/servers/new' = 'Nieuwe server'; '/hosts' = 'Hosts'; '/logs' = 'Logs'; '/reports' = 'Rapporten' }
+        $links = [ordered]@{ '/' = 'Servers'; '/servers/new' = 'Nieuwe server'; '/hosts' = 'Hosts'; '/logs' = 'Logs'; '/reports' = 'Rapporten'; '/notifications' = 'Meldingen' }
         $items = foreach ($k in $links.Keys) {
             $cls = if ($k -eq $Active) { ' class="active"' } else { '' }
             "<a href=`"$k`"$cls>$($links[$k])</a>"
@@ -257,7 +257,7 @@ details.danger-zone summary{color:var(--bad)}.summary{font-weight:600}button.big
 .action-card fieldset{border:0;padding:0;margin:0;min-width:0}.action-card label{font-size:.85rem;margin:.4rem 0 .15rem}.action-card input,.action-card select{background:var(--card);max-width:none}.action-card button{margin-top:.6rem}
 .action-title{font-weight:700}fieldset:disabled{opacity:.55}details.action-group{margin:.9rem 0}details.action-group>summary{cursor:pointer;font-weight:700;margin-bottom:.5rem}ul.players{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:.4rem}ul.players li{border:1px solid var(--line);border-radius:999px;padding:.15rem .3rem .15rem .7rem;display:flex;align-items:center;gap:.3rem}.cheats{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;padding:.6rem .8rem;border:1px dashed var(--line);border-radius:8px}
 pre.console{background:#0b0e11;color:#d1e7d1;padding:.7rem;border-radius:8px;white-space:pre-wrap}pre.live{height:22rem;overflow-y:auto;font-size:.82rem;margin:.4rem 0}pre.live .time{color:#7c8a96}
-.live-head{display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center}label.inline-check{display:inline-flex;gap:.3rem;align-items:center;font-weight:400;margin:0 0 0 auto}.hint{color:var(--muted);font-size:.85rem}
+.live-head{display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center}label.inline-check{display:inline-flex;gap:.3rem;align-items:center;font-weight:400;margin:0 0 0 auto}label.inline-check.left{margin:0}.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:.2rem 1rem}.hint{color:var(--muted);font-size:.85rem}
 </style></head><body>$nav<main><h1>$(E $Title)</h1>$flash$Body</main>
 <script>
 // Disable the button while an action runs (no double clicks) and show what is happening.

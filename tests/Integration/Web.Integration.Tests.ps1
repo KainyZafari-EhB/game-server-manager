@@ -48,7 +48,9 @@ BeforeAll {
     function Send-Form {
         param([string]$Path, [hashtable]$Body = @{}, [string]$From = "/servers/$name")
         $Body['pode.csrf'] = Get-Csrf (Get-Page $From).Content
-        Invoke-WebRequest "$base$Path" -WebSession $script:session -Method Post -Body $Body -Headers @{ Referer = "$base$From" }
+        # Encoded like a browser does: a field with several values (checkboxes) is sent once per value.
+        $pairs = foreach ($k in $Body.Keys) { foreach ($v in @($Body[$k])) { [uri]::EscapeDataString($k) + '=' + [uri]::EscapeDataString("$v") } }
+        Invoke-WebRequest "$base$Path" -WebSession $script:session -Method Post -Body ($pairs -join '&') -ContentType 'application/x-www-form-urlencoded' -Headers @{ Referer = "$base$From" }
     }
     function Get-FinalPath { param($Response) $Response.BaseResponse.RequestMessage.RequestUri.AbsolutePath }
     function Wait-Healthy { param([int]$Seconds = 300)
@@ -90,7 +92,7 @@ Describe 'Web interface over HTTP' -Tag 'Integration' -Skip:(-not $canRun) {
     }
 
     Context 'Every page opens' {
-        It '<_> answers 200 with the menu' -TestCases @('/', '/servers/new', '/hosts', '/logs', '/reports', '/help/gslt', '/help/internet/minecraft-java') {
+        It '<_> answers 200 with the menu' -TestCases @('/', '/servers/new', '/hosts', '/logs', '/reports', '/notifications', '/help/gslt', '/help/internet/minecraft-java') {
             $r = Get-Page $_
             $r.StatusCode | Should -Be 200
             Get-FinalPath $r | Should -Be $_
@@ -114,6 +116,26 @@ Describe 'Web interface over HTTP' -Tag 'Integration' -Skip:(-not $canRun) {
             (Get-Flash $r.Content).Kind | Should -Contain 'error'
             $r.Content | Should -Not -BeLike '*<b>x*'
             Get-GameServer | Where-Object Name -eq '<b>x' | Should -BeNullOrEmpty
+        }
+    }
+
+    Context 'Discord notifications' {
+        It 'stores the webhook and the chosen events from the form' {
+            $hook = 'https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz_ABCDEFG-123'
+            $r = Send-Form '/notifications' @{ webhook = $hook; ev = @('Monitor/GaveUp', 'Backup/Failed') } -From '/notifications'
+            (Get-Flash $r.Content).Text | Should -Contain 'Meldingen opgeslagen.'
+            $r.Content | Should -BeLike '*webhooks/123456789012345678/abcd...*'
+            $r.Content | Should -Not -BeLike "*$hook*"
+            $n = Get-GsmNotification
+            ($n.Events | Where-Object Enabled).Event | Should -Be @('Monitor/GaveUp', 'Backup/Failed')
+        }
+        It 'refuses an URL that is not a Discord webhook' {
+            $r = Send-Form '/notifications' @{ webhook = 'https://example.com/x' } -From '/notifications'
+            (Get-Flash $r.Content).Kind | Should -Contain 'error'
+        }
+        It 'turns them off' {
+            (Get-Flash (Send-Form '/notifications/disable' -From '/notifications').Content).Text | Should -Contain 'Discord-meldingen staan uit.'
+            (Get-GsmNotification).Enabled | Should -BeFalse
         }
     }
 

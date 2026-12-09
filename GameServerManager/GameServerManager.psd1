@@ -23,8 +23,8 @@
         'Backup-GameServer', 'Get-GameServerBackup', 'Restore-GameServer'
         # Monitoring
         'Invoke-GameServerMonitor', 'Invoke-GsmScheduledTask', 'Start-GsmScheduler'
-        # Reports
-        'New-GsmReport', 'Get-GsmReport'
+        # Reports and notifications
+        'New-GsmReport', 'Get-GsmReport', 'Set-GsmNotification', 'Get-GsmNotification', 'Send-GsmTestNotification'
         # Web interface users
         'Set-GsmWebUser', 'Get-GsmWebUser', 'Remove-GsmWebUser', 'Test-GsmWebCredential'
     )

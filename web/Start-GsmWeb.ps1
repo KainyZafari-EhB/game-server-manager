@@ -610,6 +610,55 @@ De server herstart en toont daarna een vaste Server Code.</li>
         Move-PodeResponseUrl -Url '/hosts'
     }
 
+    # --- Notifications (Discord) ------------------------------------------------------------
+    Add-PodeRoute -Method Get -Path '/notifications' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $n = Get-GsmNotification
+        $state = if ($n.Enabled) { "<span class=`"badge ok`">Aan</span> Berichten gaan naar <code>$(E $n.Webhook)</code>" } else { '<span class="badge muted">Uit</span> Er is nog geen webhook ingesteld.' }
+        $boxes = ($n.Events | ForEach-Object {
+            $c = if ($_.Enabled) { ' checked' } else { '' }
+            "<label class=`"inline-check left`"><input type=`"checkbox`" name=`"ev`" value=`"$(E $_.Event)`"$c> $(E $_.Title)</label>"
+        }) -join ''
+        $test = if ($n.Enabled) { (Get-GsmButtonHtml -Action '/notifications/test' -Label 'Testbericht sturen' -Busy 'Versturen...') + ' ' + (Get-GsmButtonHtml -Action '/notifications/disable' -Label 'Meldingen uitzetten' -Class 'danger' -ConfirmText 'Discord-meldingen uitzetten?') } else { '' }
+        $body = @"
+<p class="lead">Krijg een bericht in Discord als er iets gebeurt terwijl je niet kijkt: een server crasht, hangt of is weer online, of een back-up mislukt.</p>
+<section><p>$state</p><div class="actions">$test</div></section>
+<section><h2>Instellen</h2>
+<ol class="hint"><li>Open in Discord het kanaal waar de berichten moeten komen, en klik op het tandwiel (<b>Kanaal bewerken</b>).</li>
+<li>Kies <b>Integraties</b> &rarr; <b>Webhooks</b> &rarr; <b>Nieuwe webhook</b>, en dan <b>Webhook-URL kopi&euml;ren</b>.</li>
+<li>Plak de URL hieronder en klik op <b>Opslaan</b>. Stuur daarna een testbericht.</li></ol>
+<form method="post" action="/notifications">$(Get-GsmCsrfFieldHtml)
+<label for="webhook">Webhook-URL</label>
+<input id="webhook" name="webhook" type="password" autocomplete="off" spellcheck="false" placeholder="$(if ($n.Enabled) { 'laat leeg om de huidige te houden' } else { 'https://discord.com/api/webhooks/...' })">
+<div class="hint">Houd de URL geheim: wie hem heeft, kan berichten in je kanaal zetten.</div>
+<label>Waarvoor wil je een bericht?</label><div class="checks">$boxes</div>
+<p><button class="primary" data-busy="Opslaan...">Opslaan</button></p></form></section>
+"@
+        Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title 'Meldingen' -Body $body -Active '/notifications')
+    }
+
+    Add-PodeRoute -Method Post -Path '/notifications' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        # Pode joins a field that is sent several times (checkboxes) with commas.
+        $params = @{ Events = @(@($WebEvent.Data['ev']) | ForEach-Object { "$_" -split ',' } | Where-Object { $_ }) }
+        $url = "$($WebEvent.Data['webhook'])".Trim()
+        if ($url) { $params.DiscordWebhookUrl = $url }
+        Invoke-GsmWebAction -Success 'Meldingen opgeslagen.' -ScriptBlock { Set-GsmNotification @params | Out-Null } | Out-Null
+        Move-PodeResponseUrl -Url '/notifications'
+    }
+
+    Add-PodeRoute -Method Post -Path '/notifications/test' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        Invoke-GsmWebAction -Success 'Testbericht verstuurd. Kijk in je Discord-kanaal.' -ScriptBlock { Send-GsmTestNotification } | Out-Null
+        Move-PodeResponseUrl -Url '/notifications'
+    }
+
+    Add-PodeRoute -Method Post -Path '/notifications/disable' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        Invoke-GsmWebAction -Success 'Discord-meldingen staan uit.' -ScriptBlock { Set-GsmNotification -Disable | Out-Null } | Out-Null
+        Move-PodeResponseUrl -Url '/notifications'
+    }
+
     # --- Logs & reports --------------------------------------------------------------------
     Add-PodeRoute -Method Get -Path '/logs' -Authentication Login -ScriptBlock {
         Initialize-GsmWebRequest
