@@ -1,4 +1,4 @@
-function Set-GsmNotification {
+﻿function Set-GsmNotification {
     <#
     .SYNOPSIS
         Sets the Discord webhook that gets a message for crashes, restarts, a server that hangs

@@ -34,6 +34,8 @@ function New-GsmDiscordPayload {
     .SYNOPSIS
         The JSON body for a Discord webhook: one embed with title, message, server and host.
     #>
+    # Only builds a string; nothing is changed or sent here.
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
     param([Parameter(Mandatory)][string]$Title, [Parameter(Mandatory)][string]$Message, [int]$Color = 0x2563EB,
         [string]$Server, [string]$HostName, [datetime]$Time = (Get-Date))
     $fields = @()

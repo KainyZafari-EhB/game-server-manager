@@ -15,10 +15,12 @@
         'Get-GameProfile'
         # Servers
         'New-GameServer', 'Get-GameServer', 'Start-GameServer', 'Stop-GameServer', 'Remove-GameServer',
-        'Test-GameServerHealth', 'Test-GameServerQuery', 'Get-GameServerStats', 'Set-GameServerLoginToken', 'Get-GameServerJoinInfo', 'Send-GameServerCommand', 'Save-GameServer', 'Get-GameServerOutput'
+        'Test-GameServerHealth', 'Test-GameServerQuery', 'Get-GameServerUsage', 'Set-GameServerLoginToken', 'Get-GameServerJoinInfo', 'Send-GameServerCommand', 'Save-GameServer', 'Get-GameServerOutput'
         # Ready-made actions (buttons)
         'Get-GameServerAction', 'Invoke-GameServerAction', 'Get-GameServerCatalog', 'Set-GameServerCheatMode',
         'Get-GameServerWhitelist', 'Set-GameServerWhitelist', 'Add-GameServerWhitelist', 'Remove-GameServerWhitelist'
+        # Updates
+        'Update-GameServer'
         # Backups
         'Backup-GameServer', 'Get-GameServerBackup', 'Restore-GameServer'
         # Monitoring

@@ -74,6 +74,9 @@
     Entrypoint   = '/bin/bash'
     Command      = @('-c', 'sed ''s/ -sv$/ -sv +InternetServer\/Default/'' /opt/scripts/start-server.sh > /tmp/start-server.sh && chmod 755 /tmp/start-server.sh && sed ''s/^su .*start-server\.sh.* &$/touch \/tmp\/console.in; tail -n0 -F \/tmp\/console.in | script -qfec \x22su ${USER} -c \/tmp\/start-server.sh\x22 \/dev\/null \&/'' /opt/scripts/start.sh > /tmp/start.sh && exec bash /tmp/start.sh')
 
+    # Update-GameServer renews this image (the SteamCMD wrapper). The game itself is downloaded and
+    # updated by SteamCMD at every start, so it is always the newest version.
+
     # SIGTERM kills the server without saving, so stopping types 'shutdown' first.
     StopCommand  = 'shutdown'
 

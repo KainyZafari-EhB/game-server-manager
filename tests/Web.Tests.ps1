@@ -308,3 +308,16 @@ Describe 'Usage charts' {
         $html | Should -Not -BeLike '*innerHTML*'
     }
 }
+
+Describe 'Update section' {
+    It 'shows the image and a button that asks first' {
+        $html = Get-GsmUpdateHtml -Name 'mc' -Image 'itzg/minecraft-server:latest'
+        $html | Should -BeLike '*<code>itzg/minecraft-server:latest</code>*'
+        $html | Should -BeLike '*action="/servers/mc/update"*confirm(*'
+        $html | Should -BeLike '*Nog niet bijgewerkt*'
+    }
+    It 'shows a rolled back update in red with the reason' {
+        $last = [pscustomobject]@{ At = '2026-12-09T10:00:00'; Result = 'RolledBack'; Error = 'niet klaar binnen 300 s' }
+        Get-GsmUpdateHtml -Name 'mc' -Image 'x' -LastUpdate $last | Should -BeLike '*flash error*teruggezet: niet klaar binnen 300 s*'
+    }
+}

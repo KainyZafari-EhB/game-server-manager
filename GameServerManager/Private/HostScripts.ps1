@@ -66,11 +66,19 @@ $script:HostScript.UsedPorts = {
 
 # Spec: ContainerName, Image, Volume, DataPath, Ports (array "host:container/proto"),
 #       Environment (hashtable), Labels (hashtable), Interactive (bool),
-#       Entrypoint (string, optional), Command (string[], optional)
+#       Entrypoint (string, optional), Command (string[], optional), Pull (bool, default true),
+#       KeepAs (string, optional: extra tag for the image, e.g. gsm-image/<server>:current)
 $script:HostScript.CreateContainer = {
     param($Spec)
-    $pull = & docker pull $Spec.Image 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "docker pull $($Spec.Image) mislukt: $($pull | Out-String)" }
+    # Pull = $false: a local image (e.g. the copy kept to roll back an update). A pull that fails
+    # for an image the host already has (offline, or an image built on the host) is not fatal.
+    if (-not $Spec.ContainsKey('Pull') -or $Spec.Pull) {
+        $pull = & docker pull $Spec.Image 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            $null = & docker image inspect $Spec.Image 2>&1
+            if ($LASTEXITCODE -ne 0) { throw "docker pull $($Spec.Image) mislukt: $($pull | Out-String)" }
+        }
+    }
 
     $a = @('create', '--name', $Spec.ContainerName, '--restart', 'no',
         '-v', ($Spec.Volume + ':' + $Spec.DataPath))
@@ -85,6 +93,11 @@ $script:HostScript.CreateContainer = {
 
     $out = & docker @a 2>&1
     if ($LASTEXITCODE -ne 0) { throw "docker create mislukt: $($out | Out-String)" }
+    # A tag of its own keeps the image this server uses on the host, also when the image's normal
+    # tag moves to a newer version (Docker may then delete the old one): needed for a rollback.
+    if ($Spec.ContainsKey('KeepAs') -and $Spec.KeepAs) {
+        $null = & docker tag $Spec.Image $Spec.KeepAs 2>&1
+    }
     "$out".Trim()
 }
 
@@ -122,7 +135,7 @@ $script:HostScript.VolumeExists = {
 }
 
 $script:HostScript.RemoveContainer = {
-    param([string]$Name, [string]$Volume, [bool]$RemoveVolume)
+    param([string]$Name, [string]$Volume, [bool]$RemoveVolume, [string[]]$UntagImages)
     $exists = & docker ps -a --filter "name=^$Name$" --format '{{.Names}}' 2>&1
     if ($exists) {
         $out = & docker rm -f $Name 2>&1
@@ -134,6 +147,10 @@ $script:HostScript.RemoveContainer = {
             $out = & docker volume rm $Volume 2>&1
             if ($LASTEXITCODE -ne 0) { throw "docker volume rm $Volume mislukt: $($out | Out-String)" }
         }
+    }
+    # The server's own image tags (gsm-image/<server>:current/previous); errors do not matter.
+    foreach ($tag in @($UntagImages)) {
+        if ($tag) { $null = & docker rmi $tag 2>&1 }
     }
 }
 
@@ -388,4 +405,31 @@ $script:HostScript.ContainerStats = {
     $out = & docker stats --no-stream --format '{{json .}}' @Names 2>&1
     if ($LASTEXITCODE -ne 0) { throw "docker stats mislukt: $(($out | Out-String).Trim())" }
     $out | ForEach-Object { "$_" } | Where-Object { $_.StartsWith('{') }
+}
+
+# --- Updates --------------------------------------------------------------------
+# Image id (sha256:...) the container was created from; $null when the container does not exist.
+$script:HostScript.ContainerImage = {
+    param([string]$Container)
+    $id = & docker inspect -f '{{.Image}}' $Container 2>&1
+    if ($LASTEXITCODE -ne 0) { return $null }
+    "$id".Trim()
+}
+
+# Pulls the newest version of an image and returns its id. An image that cannot be pulled but
+# exists on the host (built locally, or no internet) keeps its current id.
+$script:HostScript.PullImage = {
+    param([string]$Image)
+    $pull = & docker pull $Image 2>&1
+    $pulled = ($LASTEXITCODE -eq 0)
+    $id = & docker image inspect -f '{{.Id}}' $Image 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "docker pull $Image mislukt: $(($pull | Out-String).Trim())" }
+    [pscustomobject]@{ Id = "$id".Trim(); Pulled = $pulled }
+}
+
+# Gives an image (by id) a second name, so it stays on the host for a rollback.
+$script:HostScript.TagImage = {
+    param([string]$Source, [string]$Target)
+    $out = & docker tag $Source $Target 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "docker tag mislukt: $(($out | Out-String).Trim())" }
 }

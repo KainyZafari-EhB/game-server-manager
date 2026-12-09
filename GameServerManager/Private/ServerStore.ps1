@@ -19,6 +19,8 @@ $script:ServerRecordDefaults = [ordered]@{
     LoginTokenSet     = $false
     Cheats            = $false
     QueryFailures     = 0
+    Image             = $null
+    LastUpdate        = $null
     LastQuery         = $null
 }
 

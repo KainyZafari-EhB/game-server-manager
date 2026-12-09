@@ -41,6 +41,14 @@ Describe 'Minecraft on real Docker' -Tag 'Integration' -Skip:(-not $dockerOk) {
         $LASTEXITCODE | Should -Be 0
         (Get-GameServerBackup -Name $name).Label | Should -Contain 'pre-restore'
     }
+    It 'recreates the container on an update (-Force) and keeps the world' {
+        $r = Update-GameServer -Name $name -Force -Confirm:$false
+        $r.Updated | Should -BeTrue
+        (Test-GameServerHealth -Name $name).Healthy | Should -BeTrue
+        & docker exec $container test -f /data/world/level.dat
+        $LASTEXITCODE | Should -Be 0
+        (Get-GameServerBackup -Name $name).Label | Should -Contain 'pre-update'
+    }
     It 'reports Stopped (not Crashed) after a normal stop' {
         Stop-GameServer -Name $name
         $s = Get-GameServer -Name $name

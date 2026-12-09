@@ -62,22 +62,22 @@ Describe 'Write-GsmStatsSample and Read-GsmStatsSample' {
     }
 }
 
-Describe 'Get-GameServerStats' {
+Describe 'Get-GameServerUsage' {
     It 'reads the history of the last hours' {
         InModuleScope GameServerManager { Write-GsmStatsSample -HostName 'local' -Server 'mc' -Stat ([pscustomobject]@{ CpuPercent = 42; MemoryMB = 900; MemoryLimitMB = $null }) }
-        $r = @(Get-GameServerStats -Name 'mc' -Hours 1)
+        $r = @(Get-GameServerUsage -Name 'mc' -Hours 1)
         $r.Count | Should -Be 1
         $r[0].CpuPercent | Should -Be 42
     }
     It 'measures right now with -Now' {
         Mock Invoke-GsmOnSingleHost -ModuleName GameServerManager -MockWith { $script:line }
-        (Get-GameServerStats -Name 'mc' -Now).MemoryMB | Should -Be 728.4
+        (Get-GameServerUsage -Name 'mc' -Now).MemoryMB | Should -Be 728.4
         Should -Invoke Invoke-GsmOnSingleHost -ModuleName GameServerManager -ParameterFilter { $ArgumentList[0] -contains 'gsm-mc' }
     }
     It 'says so when there is nothing to measure' {
         Mock Invoke-GsmOnSingleHost -ModuleName GameServerManager -MockWith { }
-        { Get-GameServerStats -Name 'mc' -Now } | Should -Throw '*draait de server*'
-        { Get-GameServerStats -Name 'nope' } | Should -Throw '*Onbekende server*'
+        { Get-GameServerUsage -Name 'mc' -Now } | Should -Throw '*draait de server*'
+        { Get-GameServerUsage -Name 'nope' } | Should -Throw '*Onbekende server*'
     }
 }
 
@@ -96,7 +96,7 @@ Describe 'Invoke-GameServerMonitor measures running servers' {
         }
         Invoke-GameServerMonitor | Out-Null
         @($script:kinds | Where-Object { $_ -eq 'ContainerStats' }).Count | Should -Be 1
-        (Get-GameServerStats -Name 'mc' -Hours 1)[-1].CpuPercent | Should -Be 117.4
+        (Get-GameServerUsage -Name 'mc' -Hours 1)[-1].CpuPercent | Should -Be 117.4
     }
 }
 

@@ -354,7 +354,7 @@ form.addEventListener('input', update); form.addEventListener('change', update);
         if (-not $brows) { $brows = '<tr><td colspan="4" class="muted">Nog geen back-ups.</td></tr>' }
         $hours = [int]"0$($WebEvent.Query['hours'])"
         if ($hours -notin 1, 6, 24, 168) { $hours = 24 }
-        $usageHtml = try { Get-GsmUsageHtml -Name $name -Samples @(Get-GameServerStats -Name $name -Hours $hours) -Hours $hours } catch { "<section><h2>Gebruik</h2><div class=`"flash error`">$(E $_.Exception.Message)</div></section>" }
+        $usageHtml = try { Get-GsmUsageHtml -Name $name -Samples @(Get-GameServerUsage -Name $name -Hours $hours) -Hours $hours } catch { "<section><h2>Gebruik</h2><div class=`"flash error`">$(E $_.Exception.Message)</div></section>" }
         $logs = @(Get-GsmLog -Server $name -Since (Get-Date).AddDays(-2) -First 6)
         $lrows = foreach ($l in $logs) {
             "<tr class=`"$(Get-GsmLevelClass $l.level)`"><td class=`"time`" data-label=`"Tijd`">$(E ([datetime]$l.timestamp).ToString('dd/MM HH:mm:ss'))</td><td data-label=`"Niveau`">$(E $l.level)</td><td data-label=`"Gebruiker`">$(E $l.user)</td><td data-label=`"Bericht`">$(E $l.message)</td></tr>"
@@ -371,6 +371,7 @@ $joinHtml
 $whitelistHtml
 $actionsHtml
 $usageHtml
+$(Get-GsmUpdateHtml -Name $name -Image (Get-GameProfile -Id $s.Game).Image -LastUpdate $s.LastUpdate)
 <section><h2>Back-ups</h2>
 <p class="hint">Een back-up is een kopie van de wereld. Ging er iets mis (iets kapot, verkeerd veranderd)? Klik dan bij een back-up op <b>Herstellen</b> om terug te gaan naar dat moment. Er wordt automatisch een back-up gemaakt; met de knop <b>Back-up</b> bovenaan maak je er zelf een.</p>
 <table class="cards"><thead><tr><th>Gemaakt</th><th>Soort</th><th>Grootte</th><th></th></tr></thead><tbody>$($brows -join '')</tbody></table></section>
@@ -448,6 +449,18 @@ $(Get-GsmLiveOutputHtml -Name $name)
         catch {
             Write-PodeJsonResponse -StatusCode 400 -Value @{ error = $_.Exception.Message }
         }
+    }
+
+    Add-PodeRoute -Method Post -Path '/servers/:name/update' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $name = $WebEvent.Parameters['name']
+        try {
+            $r = Update-GameServer -Name $name -Confirm:$false
+            $msg = if ($r.Updated) { "Server '$name' is bijgewerkt naar de nieuwste versie en is klaar." } else { "Server '$name' heeft al de nieuwste versie." }
+            Add-PodeFlashMessage -Name 'info' -Message $msg
+        }
+        catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message }
+        Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))#versie"
     }
 
     Add-PodeRoute -Method Post -Path '/servers/:name/restore' -Authentication Login -ScriptBlock {

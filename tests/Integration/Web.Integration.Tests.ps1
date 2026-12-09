@@ -175,7 +175,7 @@ Describe 'Web interface over HTTP' -Tag 'Integration' -Skip:(-not $canRun) {
             Invoke-GameServerMonitor | Out-Null
             Start-Sleep -Seconds 2
             Invoke-GameServerMonitor | Out-Null
-            @(Get-GameServerStats -Name $name -Hours 1).Count | Should -BeGreaterOrEqual 2
+            @(Get-GameServerUsage -Name $name -Hours 1).Count | Should -BeGreaterOrEqual 2
             $p = (Get-Page "/servers/$name").Content
             $p | Should -BeLike '*<section id="gebruik">*id="chart-cpu"*<svg*data-points=*id="chart-mem"*<svg*'
             (Get-Page "/servers/$name`?hours=1").Content | Should -BeLike '*hours=1#gebruik" class="active"*'

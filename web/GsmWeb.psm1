@@ -385,6 +385,28 @@ function Get-GsmLiveOutputHtml {
 "@
 }
 
+function Get-GsmUpdateHtml {
+    <#
+    .SYNOPSIS
+        The "Versie" section of a server page: which image, the last update, and the update button.
+    #>
+    param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Image, $LastUpdate)
+    $n = [uri]::EscapeDataString($Name)
+    $last = '<p class="hint">Nog niet bijgewerkt sinds de server gemaakt is.</p>'
+    if ($LastUpdate) {
+        $when = E ([datetime]$LastUpdate.At).ToString('dd/MM/yyyy HH:mm')
+        $last = if ($LastUpdate.Result -eq 'Success') { "<p><span class=`"badge ok`">Gelukt</span> Laatste update op $when.</p>" }
+                else { "<div class=`"flash error`">De update van $when werkte niet en is teruggezet: $(E $LastUpdate.Error)</div>" }
+    }
+    $button = Get-GsmButtonHtml -Action "/servers/$n/update" -Label 'Bijwerken naar de nieuwste versie' -Busy 'Bijwerken... (dit kan enkele minuten duren)' -ConfirmText 'De server wordt even gestopt en opnieuw gestart. Doorgaan?'
+    @"
+<section id="versie"><h2>Versie</h2>
+<p class="hint">De server draait op <code>$(E $Image)</code>. Bijwerken haalt de nieuwste versie op, maakt eerst een back-up en start de server opnieuw.
+Start de nieuwe versie niet, dan worden de vorige versie en de wereld van voor de update vanzelf teruggezet.</p>
+$last<p>$button</p></section>
+"@
+}
+
 function Get-GsmNiceMax {
     # Top of a chart's value axis: a round number at or above the highest value (1, 2, 2.5, 5 x 10^n).
     param([double]$Value, [double]$Minimum = 1)

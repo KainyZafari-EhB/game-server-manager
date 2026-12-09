@@ -1,3 +1,56 @@
+function Get-GsmImageTag {
+    # The server's own tags for its image: 'current' (in use) and 'previous' (to roll back to).
+    param([Parameter(Mandatory)][string]$Name, [ValidateSet('current', 'previous')][string]$Which = 'current')
+    "gsm-image/$($Name):$Which"
+}
+
+function New-GsmContainerSpec {
+    <#
+    .SYNOPSIS
+        What the container of a server looks like (image, volume, ports, environment, labels),
+        from its game profile. Used when a server is created and again when it is updated or moved.
+    #>
+    # Only builds a hashtable; creating the container is done (with ShouldProcess) by the callers.
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
+    # The game reads the join password as plain text from its environment; it comes from the server file.
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPlainTextForPassword', 'Password')]
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)]$GameProfile,
+        [object[]]$Ports = @(),
+        [int]$MemoryGB,
+        [string]$Password,
+        # Another image than the profile's, e.g. the previous version when an update is rolled back.
+        [string]$Image,
+        # Do not pull the image first (a local image such as the rollback copy).
+        [switch]$NoPull
+    )
+    $environment = @{}
+    $envDefaults = Get-GsmOptional $GameProfile 'Environment'
+    if ($envDefaults) {
+        foreach ($k in $envDefaults.Keys) { $environment[$k] = Expand-GsmProfileValue -Value ([string]$envDefaults[$k]) -ServerName $Name }
+    }
+    $memoryEnv = Get-GsmOptional $GameProfile 'MemoryEnv'
+    if ($memoryEnv -and $MemoryGB) { $environment[$memoryEnv.Name] = $memoryEnv.Format -f $MemoryGB }
+    $passwordEnv = Get-GsmOptional $GameProfile 'PasswordEnv'
+    if ($Password -and $passwordEnv) { $environment[$passwordEnv] = $Password }
+    $command = Get-GsmOptional $GameProfile 'Command'
+    @{
+        ContainerName = Get-GsmContainerName $Name
+        Image         = if ($Image) { $Image } else { $GameProfile.Image }
+        Pull          = -not $NoPull
+        Volume        = Get-GsmVolumeName $Name
+        DataPath      = $GameProfile.DataPath
+        Interactive   = [bool](Get-GsmOptional $GameProfile 'Interactive')
+        Ports         = @($Ports | ForEach-Object { "$($_.HostPort):$($_.ContainerPort)/$($_.Protocol)" })
+        Environment   = $environment
+        Labels        = @{ 'gsm.managed' = 'true'; 'gsm.server' = $Name; 'gsm.game' = $GameProfile.Id }
+        KeepAs        = Get-GsmImageTag -Name $Name -Which current
+        Entrypoint    = Get-GsmOptional $GameProfile 'Entrypoint'
+        Command       = if ($command) { [string[]]@($command) } else { $null }
+    }
+}
+
 function Invoke-GsmServerAction {
     <#
     .SYNOPSIS
@@ -109,4 +162,42 @@ function Invoke-GsmStopCommand {
         if (-not $h.Running) { return }
     }
     Write-GsmLog -Level WARNING -Message "Server '$($Record.Name)' niet afgesloten na '$($gameProfile.StopCommand)' binnen $TimeoutSeconds s; docker stop" -HostName $Record.Host -Server $Record.Name -Action 'StopServer' -Result 'Timeout'
+}
+
+function Reset-GsmServerContainer {
+    <#
+    .SYNOPSIS
+        Replaces a server's container by a new one from the given image, with the same name,
+        ports and settings. The world volume is kept.
+    #>
+    # Internal: Update-GameServer and Move-GameServer already ask (ShouldProcess) before calling it.
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
+    param([Parameter(Mandatory)]$Record, [Parameter(Mandatory)]$GameProfile, [Parameter(Mandatory)][string]$Image, [switch]$NoPull)
+    $gsmHost = Get-GsmHost -Name $Record.Host
+    $spec = New-GsmContainerSpec -Name $Record.Name -GameProfile $GameProfile -Ports @($Record.Ports) -MemoryGB ([int]$Record.MemoryGB) -Password $Record.Password -Image $Image -NoPull:$NoPull
+    Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.RemoveContainer -ArgumentList $Record.Container, $Record.Volume, $false | Out-Null
+    $id = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.CreateContainer -ArgumentList @(, $spec)
+    $fresh = Get-GsmServerRecord -Name $Record.Name
+    $fresh | Add-Member -NotePropertyName ContainerId -NotePropertyValue $id -Force
+    # A new container starts a new history: forget the ready state of the old one.
+    $fresh.ReadyForStart = $null
+    Save-GsmServerRecord -Record $fresh
+}
+
+function Wait-GsmServerHealthy {
+    <#
+    .SYNOPSIS
+        After a start: $true once the ready line appears, $false when the container stops
+        (crash) or the timeout passes.
+    #>
+    param([Parameter(Mandatory)]$Record, [Parameter(Mandatory)]$GameProfile, [int]$TimeoutSeconds = 300, [int]$PollSeconds = 3)
+    $gsmHost = Get-GsmHost -Name $Record.Host
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        $h = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.Health -ArgumentList $Record.Container, $GameProfile.ReadyPattern
+        if ($h.Ready) { return $true }
+        if (-not $h.Running) { return $false }
+        if ($sw.Elapsed.TotalSeconds -ge $TimeoutSeconds) { return $false }
+        Start-Sleep -Seconds $PollSeconds
+    }
 }

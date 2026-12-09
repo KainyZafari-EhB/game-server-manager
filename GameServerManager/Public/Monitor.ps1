@@ -196,7 +196,7 @@ function Test-GameServerQuery {
     }
 }
 
-function Get-GameServerStats {
+function Get-GameServerUsage {
     <#
     .SYNOPSIS
         CPU and memory use of a server over time (one measurement per monitor round).
@@ -205,9 +205,9 @@ function Get-GameServerStats {
         docker stats and keeps the numbers with the logs (same retention). CpuPercent: 100 = one
         full CPU core. -Now takes a fresh measurement instead of reading the history.
     .EXAMPLE
-        Get-GameServerStats survival -Hours 6 | Measure-Object CpuPercent -Average -Maximum
+        Get-GameServerUsage survival -Hours 6 | Measure-Object CpuPercent -Average -Maximum
     .EXAMPLE
-        Get-GameServerStats survival -Now
+        Get-GameServerUsage survival -Now
     #>
     [CmdletBinding(DefaultParameterSetName = 'History')]
     param(

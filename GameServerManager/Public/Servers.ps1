@@ -95,33 +95,9 @@ function New-GameServer {
     }
 
     # 3. Container spec
-    $environment = @{}
-    if ($gameProfile.PSObject.Properties['Environment'] -and $gameProfile.Environment) {
-        foreach ($k in $gameProfile.Environment.Keys) {
-            $environment[$k] = Expand-GsmProfileValue -Value ([string]$gameProfile.Environment[$k]) -ServerName $Name
-        }
-    }
-    if ($gameProfile.PSObject.Properties['MemoryEnv'] -and $gameProfile.MemoryEnv) {
-        $environment[$gameProfile.MemoryEnv.Name] = $gameProfile.MemoryEnv.Format -f $MemoryGB
-    }
-    if ($plainPassword -and $hasPasswordEnv) {
-        $environment[$gameProfile.PasswordEnv] = $plainPassword
-    }
-
     $containerName = Get-GsmContainerName $Name
     $volumeName = Get-GsmVolumeName $Name
-    $spec = @{
-        ContainerName = $containerName
-        Image         = $gameProfile.Image
-        Volume        = $volumeName
-        DataPath      = $gameProfile.DataPath
-        Interactive   = [bool]($gameProfile.PSObject.Properties['Interactive'] -and $gameProfile.Interactive)
-        Ports         = @($ports | ForEach-Object { "$($_.HostPort):$($_.ContainerPort)/$($_.Protocol)" })
-        Environment   = $environment
-        Labels        = @{ 'gsm.managed' = 'true'; 'gsm.server' = $Name; 'gsm.game' = $Game }
-        Entrypoint    = if ($gameProfile.PSObject.Properties['Entrypoint']) { $gameProfile.Entrypoint } else { $null }
-        Command       = if ($gameProfile.PSObject.Properties['Command']) { [string[]]@($gameProfile.Command) } else { $null }
-    }
+    $spec = New-GsmContainerSpec -Name $Name -GameProfile $gameProfile -Ports $ports -MemoryGB $MemoryGB -Password $plainPassword
 
     $portText = ($ports | ForEach-Object { "$($_.Name) $($_.Protocol.ToUpper()) $($_.HostPort)" }) -join ', '
     if (-not $PSCmdlet.ShouldProcess("$Name op $HostName ($portText)", 'Gameserver aanmaken')) { return }
@@ -159,6 +135,7 @@ function New-GameServer {
             Ports           = @($ports)
             MemoryGB        = $MemoryGB
             Password        = $plainPassword
+            Image           = $gameProfile.Image
             AutosaveMinutes = $AutosaveMinutes
             Backup          = [ordered]@{ IntervalMinutes = $BackupIntervalMinutes; Retention = $BackupRetention }
             DesiredState    = 'Stopped'
@@ -247,6 +224,7 @@ function Get-GameServer {
             Ports        = (@($rec.Ports) | ForEach-Object { "$($_.Protocol)/$($_.HostPort)" }) -join ', '
             DesiredState = $rec.DesiredState
             StartedAt    = if ($container) { $container.StartedAt } else { $null }
+            LastUpdate   = $rec.LastUpdate
             # From the last monitor round (games with a Steam query): "2/24", or $null.
             Players      = if ($container -and $container.Running -and $rec.LastQuery -and $rec.LastQuery.Responding) { "$($rec.LastQuery.Players)/$($rec.LastQuery.MaxPlayers)" } else { $null }
             ExitCode     = if ($container -and -not $container.Running) { $container.ExitCode } else { $null }
@@ -302,7 +280,8 @@ function Remove-GameServer {
 
             $gsmHost = Get-GsmHost -Name $rec.Host
             try {
-                Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.RemoveContainer -ArgumentList $rec.Container, $rec.Volume, (-not $KeepData) | Out-Null
+                $tags = [string[]]@((Get-GsmImageTag -Name $n -Which current), (Get-GsmImageTag -Name $n -Which previous))
+                Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.RemoveContainer -ArgumentList $rec.Container, $rec.Volume, (-not $KeepData), $tags | Out-Null
                 if ($RemoveBackups) {
                     $cfg = (Get-GsmSetting).Backup
                     Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.BackupDelete -ArgumentList $cfg.Volume, $n, ([string[]]@()), $true, $cfg.HelperImage | Out-Null
