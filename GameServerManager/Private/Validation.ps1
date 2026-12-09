@@ -58,6 +58,12 @@ function Test-GsmGameProfile {
         # A file name in docs/, shown as a help page: no paths.
         $problems.Add("InternetGuide: ongeldige bestandsnaam '$guide' (alleen een .md-bestand in docs/)")
     }
+    $steam = $GameProfile['Steam']
+    if ($steam) {
+        if ("$($steam['AppId'])" -notmatch '^\d{1,10}$') { $problems.Add('Steam.AppId moet een getal zijn') }
+        if ("$($steam['SteamCmd'])" -notmatch '^/[A-Za-z0-9._/-]+$') { $problems.Add('Steam.SteamCmd moet een absoluut pad in de container zijn') }
+        if ($steam['User'] -and "$($steam['User'])" -notmatch '^[a-z_][a-z0-9_-]{0,31}$') { $problems.Add('Steam.User is geen geldige gebruikersnaam') }
+    }
     if ($GameProfile['MinResources']) {
         foreach ($r in 'MemoryGB', 'CpuCores', 'DiskGB') {
             if (-not $GameProfile.MinResources.ContainsKey($r)) { $problems.Add("MinResources mist '$r'") }

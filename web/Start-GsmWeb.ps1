@@ -386,7 +386,7 @@ $joinHtml
 $whitelistHtml
 $actionsHtml
 $usageHtml
-$(Get-GsmUpdateHtml -Name $name -Image (Get-GameProfile -Id $s.Game).Image -LastUpdate $s.LastUpdate)
+$(Get-GsmUpdateHtml -Name $name -Image (Get-GameProfile -Id $s.Game).Image -LastUpdate $s.LastUpdate -UpdateCheck $s.UpdateCheck -Running:($s.Status -in 'Running', 'Recovered', 'Unresponsive'))
 <section><h2>Back-ups</h2>
 <p class="hint">Een back-up is een kopie van de wereld. Ging er iets mis (iets kapot, verkeerd veranderd)? Klik dan bij een back-up op <b>Herstellen</b> om terug te gaan naar dat moment. Er wordt automatisch een back-up gemaakt; met de knop <b>Back-up</b> bovenaan maak je er zelf een.</p>
 <table class="cards"><thead><tr><th>Gemaakt</th><th>Soort</th><th>Grootte</th><th></th></tr></thead><tbody>$($brows -join '')</tbody></table>
@@ -474,8 +474,18 @@ $(Get-GsmMoveHtml -Name $name -OtherHosts $otherHosts)
         $name = $WebEvent.Parameters['name']
         try {
             $r = Update-GameServer -Name $name -Confirm:$false
-            $msg = if ($r.Updated) { "Server '$name' is bijgewerkt naar de nieuwste versie en is klaar." } else { "Server '$name' heeft al de nieuwste versie." }
-            Add-PodeFlashMessage -Name 'info' -Message $msg
+            Add-PodeFlashMessage -Name 'info' -Message "Server '$name': $($r.Message)"
+        }
+        catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message }
+        Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))#versie"
+    }
+
+    Add-PodeRoute -Method Post -Path '/servers/:name/update-check' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $name = $WebEvent.Parameters['name']
+        try {
+            $r = Test-GameServerUpdate -Name $name
+            Add-PodeFlashMessage -Name $(if ($r.UpdateAvailable) { 'error' } else { 'info' }) -Message $r.Message
         }
         catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message }
         Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))#versie"

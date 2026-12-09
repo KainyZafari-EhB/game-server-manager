@@ -32,6 +32,16 @@ Describe 'Minecraft on real Docker' -Tag 'Integration' -Skip:(-not $dockerOk) {
     It 'answers console commands' {
         Send-GameServerCommand -Name $name -Command 'list' | Should -BeLike '*players online*'
     }
+    It 'runs every action button with a syntax the server understands' {
+        $values = @{ player = 'NiemandOnline'; item = 'diamond'; amount = 1; mode = 'creative'; target = '0 80 0'; weather = 'clear'; level = 'normal'; text = 'Test vanuit de knoppen'; reason = 'test' }
+        foreach ($a in (Get-GameProfile -Id minecraft-java).Actions) {
+            $answer = "$(Invoke-GameServerAction -Name $name -Action $a.Id -Values $values -Confirm:$false)"
+            $answer | Should -Not -BeLike '*Unknown or incomplete command*' -Because "knop '$($a.Id)'"
+            $answer | Should -Not -BeLike '*Incorrect argument*' -Because "knop '$($a.Id)'"
+        }
+        Invoke-GameServerAction -Name $name -Action 'players' | Should -BeLike '*players online*'
+        Invoke-GameServerAction -Name $name -Action 'pardon' -Values @{ player = 'NiemandOnline' } -Confirm:$false | Out-Null
+    }
     It 'backs up and restores the world' {
         $b = Backup-GameServer -Name $name
         $b.SizeMB | Should -BeGreaterThan 0

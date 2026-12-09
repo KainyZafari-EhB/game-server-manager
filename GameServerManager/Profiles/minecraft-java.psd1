@@ -1,4 +1,4 @@
-# Game profile: all game-specific knowledge lives here, as data.
+﻿# Game profile: all game-specific knowledge lives here, as data.
 # Image docs: https://docker-minecraft-server.readthedocs.io/
 @{
     Id           = 'minecraft-java'
@@ -63,4 +63,101 @@
         Kick    = 'kick {0}'
         Give    = 'give {0} {1} {2}'
     }
+
+    # Buttons in the web interface (Invoke-GameServerAction), sent through rcon-cli. Commands from
+    # the server console are always allowed: no cheats setting needed (unlike Unturned).
+    # Syntax of Minecraft Java 1.21 (checked on a real server).
+    Actions      = @(
+        @{ Id = 'give'; Group = 'Spelers'; Label = 'Item geven'
+           Description = 'Geef een speler een item. Kies uit de lijst of typ de Engelse naam, bijvoorbeeld diamond of oak_planks.'
+           Template = 'give {player} {item} {amount}'
+           Fields = @(
+               @{ Name = 'player'; Label = 'Speler'; Type = 'player'; Placeholder = 'spelersnaam' }
+               @{ Name = 'item'; Label = 'Item'; Type = 'text'; Max = 64; Placeholder = 'bv. diamond'
+                  Suggestions = @('diamond', 'iron_ingot', 'gold_ingot', 'emerald', 'coal', 'oak_log', 'oak_planks', 'cobblestone', 'stone', 'glass',
+                                  'torch', 'crafting_table', 'furnace', 'chest', 'bed', 'bread', 'cooked_beef', 'golden_apple',
+                                  'diamond_sword', 'diamond_pickaxe', 'diamond_axe', 'diamond_shovel', 'bow', 'arrow', 'shield',
+                                  'diamond_helmet', 'diamond_chestplate', 'diamond_leggings', 'diamond_boots', 'elytra', 'firework_rocket',
+                                  'ender_pearl', 'experience_bottle', 'saddle', 'name_tag', 'tnt') }
+               @{ Name = 'amount'; Label = 'Aantal'; Type = 'number'; Min = 1; Max = 640; Default = 1 }
+           ) }
+        @{ Id = 'gamemode'; Group = 'Spelers'; Label = 'Spelmodus'
+           Description = 'Survival, creative (vrij bouwen en vliegen), adventure of toeschouwer.'
+           Template = 'gamemode {mode} {player}'
+           Fields = @(
+               @{ Name = 'player'; Label = 'Speler'; Type = 'player'; Placeholder = 'spelersnaam' }
+               @{ Name = 'mode'; Label = 'Modus'; Type = 'choice'; Options = @(
+                   @{ Value = 'survival'; Label = 'Survival' }, @{ Value = 'creative'; Label = 'Creative' }, @{ Value = 'adventure'; Label = 'Adventure' }, @{ Value = 'spectator'; Label = 'Toeschouwer' }) }
+           ) }
+        @{ Id = 'heal'; Group = 'Spelers'; Label = 'Genezen'
+           Description = 'Maakt een speler meteen weer gezond.'
+           Template = 'effect give {player} minecraft:instant_health 1 10'
+           Fields = @( @{ Name = 'player'; Label = 'Speler'; Type = 'player'; Placeholder = 'spelersnaam' } ) }
+        @{ Id = 'feed'; Group = 'Spelers'; Label = 'Eten geven'
+           Description = 'Vult de hongerbalk van een speler.'
+           Template = 'effect give {player} minecraft:saturation 1 20'
+           Fields = @( @{ Name = 'player'; Label = 'Speler'; Type = 'player'; Placeholder = 'spelersnaam' } ) }
+        @{ Id = 'xp'; Group = 'Spelers'; Label = 'Levels geven'
+           Description = 'Geef een speler ervaringslevels, bijvoorbeeld om te enchanten.'
+           Template = 'xp add {player} {amount} levels'
+           Fields = @(
+               @{ Name = 'player'; Label = 'Speler'; Type = 'player'; Placeholder = 'spelersnaam' }
+               @{ Name = 'amount'; Label = 'Levels'; Type = 'number'; Min = 1; Max = 1000; Default = 5 }
+           ) }
+        @{ Id = 'teleport'; Group = 'Spelers'; Label = 'Speler teleporteren'
+           Description = 'Verplaats een speler naar een andere speler, of naar coördinaten (x y z).'
+           Template = 'tp {player} {target}'
+           Fields = @(
+               @{ Name = 'player'; Label = 'Speler'; Type = 'player'; Placeholder = 'spelersnaam' }
+               @{ Name = 'target'; Label = 'Naar (speler of x y z)'; Type = 'text'; Max = 64; Placeholder = 'bv. Steve of 0 80 0' }
+           ) }
+        @{ Id = 'day'; Group = 'Wereld'; Label = 'Dag'; Description = 'Maak het meteen dag.'; Template = 'time set day' }
+        @{ Id = 'night'; Group = 'Wereld'; Label = 'Nacht'; Description = 'Maak het meteen nacht.'; Template = 'time set night' }
+        @{ Id = 'weather'; Group = 'Wereld'; Label = 'Weer'
+           Description = 'Zet het weer: helder, regen of onweer.'
+           Template = 'weather {weather}'
+           Fields = @(
+               @{ Name = 'weather'; Label = 'Weer'; Type = 'choice'; Options = @(
+                   @{ Value = 'clear'; Label = 'Helder' }, @{ Value = 'rain'; Label = 'Regen' }, @{ Value = 'thunder'; Label = 'Onweer' }) }
+           ) }
+        @{ Id = 'difficulty'; Group = 'Wereld'; Label = 'Moeilijkheid'
+           Description = 'Vredig zet monsters uit; moeilijk maakt ze sterker.'
+           Template = 'difficulty {level}'
+           Fields = @(
+               @{ Name = 'level'; Label = 'Moeilijkheid'; Type = 'choice'; Options = @(
+                   @{ Value = 'peaceful'; Label = 'Vredig' }, @{ Value = 'easy'; Label = 'Makkelijk' }, @{ Value = 'normal'; Label = 'Normaal' }, @{ Value = 'hard'; Label = 'Moeilijk' }) }
+           ) }
+        @{ Id = 'save'; Group = 'Wereld'; Label = 'Nu opslaan'; Description = 'Slaat de wereld meteen op.'; Template = 'save-all' }
+        @{ Id = 'players'; Group = 'Berichten'; Label = 'Wie is online?'; Description = 'Toon de spelers die nu verbonden zijn.'; Template = 'list' }
+        @{ Id = 'say'; Group = 'Berichten'; Label = 'Bericht aan iedereen'
+           Description = 'Zet een bericht in de chat van alle spelers.'
+           Template = 'say {text}'
+           Fields = @( @{ Name = 'text'; Label = 'Bericht'; Type = 'text'; Max = 200 } ) }
+        @{ Id = 'kick'; Group = 'Beheer'; Label = 'Speler eruit zetten'
+           Description = 'Verbreekt de verbinding; de speler kan daarna opnieuw verbinden.'
+           Template = 'kick {player} {reason}'
+           Fields = @(
+               @{ Name = 'player'; Label = 'Speler'; Type = 'player'; Placeholder = 'spelersnaam' }
+               @{ Name = 'reason'; Label = 'Reden'; Type = 'text'; Max = 100; Default = 'Gekickt door de beheerder' }
+           ) }
+        @{ Id = 'ban'; Group = 'Beheer'; Label = 'Speler verbannen'; Confirm = 'Deze speler verbannen?'
+           Description = 'De speler kan niet meer verbinden, tot je de verbanning opheft.'
+           Template = 'ban {player} {reason}'
+           Fields = @(
+               @{ Name = 'player'; Label = 'Speler'; Type = 'player'; Placeholder = 'spelersnaam' }
+               @{ Name = 'reason'; Label = 'Reden'; Type = 'text'; Max = 100; Default = 'Verbannen door de beheerder' }
+           ) }
+        @{ Id = 'pardon'; Group = 'Beheer'; Label = 'Verbanning opheffen'
+           Description = 'De speler mag weer verbinden.'
+           Template = 'pardon {player}'
+           Fields = @( @{ Name = 'player'; Label = 'Speler'; Type = 'player'; Placeholder = 'spelersnaam' } ) }
+        @{ Id = 'op'; Group = 'Beheer'; Label = 'Beheerder maken'
+           Description = 'De speler mag dan zelf commando''s gebruiken in de chat (/gamemode, /tp, ...).'
+           Template = 'op {player}'
+           Fields = @( @{ Name = 'player'; Label = 'Speler'; Type = 'player'; Placeholder = 'spelersnaam' } ) }
+        @{ Id = 'deop'; Group = 'Beheer'; Label = 'Beheerder afnemen'
+           Description = 'Neemt de beheerdersrechten weer af.'
+           Template = 'deop {player}'
+           Fields = @( @{ Name = 'player'; Label = 'Speler'; Type = 'player'; Placeholder = 'spelersnaam' } ) }
+    )
 }

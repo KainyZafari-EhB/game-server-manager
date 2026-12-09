@@ -1,6 +1,8 @@
-# Pode server configuration. Installing a server downloads the image first, so requests may take minutes.
+# Pode server configuration. Installing a server downloads the image first, and updating a Steam
+# game (Unturned) may download and check gigabytes before it is ready, so requests may take long:
+# longer than the longest start-up time of a game (Unturned: 1800 s).
 @{
     Server = @{
-        Request = @{ Timeout = 900 }
+        Request = @{ Timeout = 2700 }
     }
 }

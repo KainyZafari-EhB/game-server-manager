@@ -16,6 +16,8 @@ $script:NotificationEvents = [ordered]@{
     'CopyBackup/Failed'    = @{ Title = 'Back-up kopiëren naar andere host mislukt'; Color = 0xDC2626 }
     'Autosave/Failed'      = @{ Title = 'Automatisch opslaan mislukt'; Color = 0xDC2626 }
     'Update/Success'       = @{ Title = 'Server bijgewerkt'; Color = 0x16A34A }
+    'Update/Available'     = @{ Title = 'Nieuwe versie beschikbaar'; Color = 0x2563EB }
+    'Update/Failed'        = @{ Title = 'Update mislukt'; Color = 0xDC2626 }
     'Update/RolledBack'    = @{ Title = 'Update mislukt, teruggezet'; Color = 0xDC2626 }
 }
 

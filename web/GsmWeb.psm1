@@ -147,7 +147,11 @@ function Get-GsmActionHtml {
                 if ($null -ne $max) { $range += ' max="' + $max + '"' }
                 $maxLength = if ($max) { $max } else { 64 }
                 $control = switch (Get-Opt $f 'Type') {
-                    'player' { "<input id=`"$id`" name=`"$fname`" class=`"player`" required maxlength=`"64`" autocomplete=`"off`" placeholder=`"naam of Steam ID`">" }
+                    'player' {
+                        $ph = Get-Opt $f 'Placeholder'
+                        if (-not $ph) { $ph = 'naam of Steam ID' }
+                        "<input id=`"$id`" name=`"$fname`" class=`"player`" required maxlength=`"64`" autocomplete=`"off`" placeholder=`"$(E $ph)`">"
+                    }
                     'number' { "<input id=`"$id`" name=`"$fname`" type=`"number`" required$range$value>" }
                     'choice' {
                         $opts = (@(Get-Opt $f 'Options') | ForEach-Object { "<option value=`"$(E (Get-Opt $_ 'Value'))`">$(E (Get-Opt $_ 'Label'))</option>" }) -join ''
@@ -158,7 +162,19 @@ function Get-GsmActionHtml {
                         $list = if ($Catalogs[$cat]) { " list=`"cat-$(E $cat)`"" } else { '' }
                         "<input id=`"$id`" name=`"$fname`" required maxlength=`"64`" autocomplete=`"off`" placeholder=`"typ een paar letters`"$list>"
                     }
-                    default { "<input id=`"$id`" name=`"$fname`" required maxlength=`"$maxLength`"$value>" }
+                    default {
+                        # Suggestions: a list under the field (any other text can still be typed).
+                        $sug = @(Get-Opt $f 'Suggestions')
+                        $list = ''; $dl = ''
+                        if ($sug.Count -and $sug[0]) {
+                            $list = " list=`"sug-$id`" autocomplete=`"off`""
+                            $opts = ($sug | ForEach-Object { '<option value="' + (E $_) + '">' }) -join ''
+                            $dl = "<datalist id=`"sug-$id`">$opts</datalist>"
+                        }
+                        $ph = Get-Opt $f 'Placeholder'
+                        $phAttr = if ($ph) { " placeholder=`"$(E $ph)`"" } else { '' }
+                        "<input id=`"$id`" name=`"$fname`" required maxlength=`"$maxLength`"$value$list$phAttr>$dl"
+                    }
                 }
                 "<div><label for=`"$id`">$label</label>$control</div>"
             }
@@ -385,25 +401,62 @@ function Get-GsmLiveOutputHtml {
 "@
 }
 
+function Get-GsmWebProperty {
+    # A property that may be missing (old server files, objects or hashtables), without errors under StrictMode.
+    param($Object, [string]$Name)
+    if ($null -eq $Object) { return $null }
+    if ($Object -is [System.Collections.IDictionary]) { return $Object[$Name] }
+    $p = $Object.PSObject.Properties[$Name]
+    if ($p) { $p.Value } else { $null }
+}
+
 function Get-GsmUpdateHtml {
     <#
     .SYNOPSIS
-        The "Versie" section of a server page: which image, the last update, and the update button.
+        The "Versie" section of a server page: is there a newer version, the last update, and the
+        buttons to check now and to update (which restarts the server).
     #>
-    param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Image, $LastUpdate)
+    param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Image, $LastUpdate, $UpdateCheck, [switch]$Running)
     $n = [uri]::EscapeDataString($Name)
-    $last = '<p class="hint">Nog niet bijgewerkt sinds de server gemaakt is.</p>'
-    if ($LastUpdate) {
-        $when = E ([datetime]$LastUpdate.At).ToString('dd/MM/yyyy HH:mm')
-        $last = if ($LastUpdate.Result -eq 'Success') { "<p><span class=`"badge ok`">Gelukt</span> Laatste update op $when.</p>" }
-                else { "<div class=`"flash error`">De update van $when werkte niet en is teruggezet: $(E $LastUpdate.Error)</div>" }
+    $state = '<p class="hint">Nog niet gecontroleerd. Dat gebeurt vanzelf als de server gestart en klaar is, of nu met <b>Nu controleren</b>.</p>'
+    if ($UpdateCheck) {
+        $when = E ([datetime]$UpdateCheck.At).ToString('dd/MM HH:mm')
+        $items = @()
+        $game = Get-GsmWebProperty $UpdateCheck 'Game'
+        $img = Get-GsmWebProperty $UpdateCheck 'Image'
+        if ($game -and $game.Available) { $items += "Nieuwe spelversie: Steam build <code>$(E $game.Latest)</code> (nu <code>$(E $game.Installed)</code>)" }
+        elseif ($game -and $game.Failed) { $items += "De spelupdate bij het starten is mislukt: build <code>$(E $game.Installed)</code>, nieuwste <code>$(E $game.Latest)</code>" }
+        if ($img -and $img.Available) { $items += "Nieuwe Docker-image voor <code>$(E $Image)</code>" }
+        $state = if ($UpdateCheck.Available) {
+            "<div class=`"flash warn`"><b>Er is een nieuwe versie beschikbaar.</b><ul>$(($items | ForEach-Object { "<li>$_</li>" }) -join '')</ul><div class=`"hint`">Gecontroleerd op $when. Klik op <b>Bijwerken en herstarten</b> om hem te installeren.</div></div>"
+        }
+        else {
+            $build = if ($game -and $game.Installed) { " (Steam build <code>$(E $game.Installed)</code>)" } else { '' }
+            $errors = @((Get-GsmWebProperty $img 'Error'), (Get-GsmWebProperty $game 'Error')) | Where-Object { $_ }
+            $err = if ($errors) { "<div class=`"hint`">Niet alles kon gecontroleerd worden: $(E ($errors -join '; '))</div>" } else { '' }
+            "<p><span class=`"badge ok`">Nieuwste versie</span> Gecontroleerd op $when$build.</p>$err"
+        }
     }
-    $button = Get-GsmButtonHtml -Action "/servers/$n/update" -Label 'Bijwerken naar de nieuwste versie' -Busy 'Bijwerken... (dit kan enkele minuten duren)' -ConfirmText 'De server wordt even gestopt en opnieuw gestart. Doorgaan?'
+    $last = ''
+    if ($LastUpdate) {
+        $at = E ([datetime]$LastUpdate.At).ToString('dd/MM/yyyy HH:mm')
+        $err = Get-GsmWebProperty $LastUpdate 'Error'
+        $last = switch ($LastUpdate.Result) {
+            'Success' { "<p class=`"hint`">Laatst bijgewerkt op $at.</p>" }
+            'RolledBack' { "<div class=`"flash error`">De update van $at werkte niet en is teruggezet: $(E $err)</div>" }
+            default { "<div class=`"flash error`">De update van $at is mislukt: $(E $err)</div>" }
+        }
+    }
+    $confirm = if ($Running) { 'De server wordt gestopt, bijgewerkt en opnieuw gestart. Spelers die nu online zijn, verliezen even de verbinding. Doorgaan?' }
+               else { 'De server wordt even gestart om bij te werken en daarna weer gestopt. Doorgaan?' }
+    $class = if ($UpdateCheck -and $UpdateCheck.Available) { 'primary' } else { '' }
+    $update = Get-GsmButtonHtml -Action "/servers/$n/update" -Label 'Bijwerken en herstarten' -Class $class -Busy 'Bijwerken... (dit kan enkele minuten duren)' -ConfirmText $confirm
+    $check = Get-GsmButtonHtml -Action "/servers/$n/update-check" -Label 'Nu controleren' -Busy 'Controleren...'
     @"
 <section id="versie"><h2>Versie</h2>
-<p class="hint">De server draait op <code>$(E $Image)</code>. Bijwerken haalt de nieuwste versie op, maakt eerst een back-up en start de server opnieuw.
-Start de nieuwe versie niet, dan worden de vorige versie en de wereld van voor de update vanzelf teruggezet.</p>
-$last<p>$button</p></section>
+<p class="hint">De server draait op <code>$(E $Image)</code>. <b>Bijwerken en herstarten</b> haalt de nieuwste versie op, maakt eerst een back-up en start de server opnieuw, ook als hij nu draait.
+Start een nieuwe image niet, dan worden de vorige versie en de wereld van voor de update vanzelf teruggezet.</p>
+$state$last<div class="actions">$update $check</div></section>
 "@
 }
 
@@ -503,6 +556,7 @@ function Get-GsmHomeHtml {
         $n = [uri]::EscapeDataString($s.Name)
         $game = if ($GameNames.ContainsKey($s.Game)) { $GameNames[$s.Game] } else { $s.Game }
         $players = if ($s.Players) { "<span class=`"hint`">$(E $s.Players) spelers</span>" } else { '' }
+        if ((Get-GsmWebProperty $s 'UpdateAvailable')) { $players += "<a class=`"hint warn`" href=`"/servers/$n#versie`">Nieuwe versie beschikbaar</a>" }
         "<div class=`"card`"><div class=`"card-head`"><a href=`"/servers/$n`"><b>$(E $s.Name)</b></a> $(Get-GsmBadgeHtml $s.Status)</div>" +
         "<div class=`"hint`">$(E $game) &middot; $(E $s.Host)</div>$players" +
         "$(Get-GsmServerActionHtml -Name $s.Name -Status $s.Status)<a class=`"more`" href=`"/servers/$n#join`">Hoe verbinden?</a></div>"

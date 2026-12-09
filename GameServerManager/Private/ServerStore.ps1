@@ -21,6 +21,7 @@ $script:ServerRecordDefaults = [ordered]@{
     QueryFailures     = 0
     Image             = $null
     LastUpdate        = $null
+    UpdateCheck       = $null
     LastQuery         = $null
 }
 

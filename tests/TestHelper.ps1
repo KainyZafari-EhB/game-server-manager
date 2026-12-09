@@ -2,6 +2,12 @@
 function Initialize-GsmTestEnvironment {
     $env:GSM_HOME = Join-Path ([System.IO.Path]::GetTempPath()) ("gsm-test-" + [guid]::NewGuid())
     Import-Module (Join-Path $PSScriptRoot '..' 'GameServerManager') -Force
+    # No version check against Docker Hub/Steam after a start in tests (it goes on the internet);
+    # the tests of Test-GameServerUpdate call it themselves.
+    $file = Join-Path (Initialize-GsmConfig) 'settings.json'
+    $s = Get-Content $file -Raw | ConvertFrom-Json -AsHashtable
+    $s.UpdateCheck = @{ OnStart = $false }
+    $s | ConvertTo-Json -Depth 6 | Set-Content $file
 }
 
 function Clear-GsmTestEnvironment {

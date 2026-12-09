@@ -20,7 +20,7 @@
         'Get-GameServerAction', 'Invoke-GameServerAction', 'Get-GameServerCatalog', 'Set-GameServerCheatMode',
         'Get-GameServerWhitelist', 'Set-GameServerWhitelist', 'Add-GameServerWhitelist', 'Remove-GameServerWhitelist'
         # Updates
-        'Update-GameServer', 'Move-GameServer'
+        'Update-GameServer', 'Test-GameServerUpdate', 'Move-GameServer'
         # Backups
         'Backup-GameServer', 'Get-GameServerBackup', 'Restore-GameServer', 'Copy-GameServerBackup', 'Set-GameServerBackup'
         # Monitoring

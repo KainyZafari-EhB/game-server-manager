@@ -479,3 +479,50 @@ $script:HostScript.BackupCommit = {
     if ($LASTEXITCODE -eq 5) { throw 'De kopie is beschadigd (controlegetal klopt niet) en is verwijderd.' }
     if ($LASTEXITCODE -ne 0) { throw "Back-up afronden mislukt: $(($out | Out-String).Trim())" }
 }
+
+# --- Update checks -------------------------------------------------------------------
+
+# The image a container uses: its id, then its registry digests ("repo@sha256:..."). With the
+# containerd image store the id is the registry digest itself, also when the tag moved on.
+$script:HostScript.ImageDigests = {
+    param([string]$Container)
+    $id = & docker inspect -f '{{.Image}}' $Container 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $id) { return }
+    $id = "$id".Trim()
+    $id
+    $json = & docker image inspect -f '{{json .RepoDigests}}' $id 2>$null
+    if ($LASTEXITCODE -eq 0 -and $json) { @("$json" | ConvertFrom-Json) }
+}
+
+# The lines of a Steam app's manifest in a server's volume (installed build, target build, state).
+$script:HostScript.SteamManifest = {
+    param([string]$Volume, [string]$AppId, [string]$HelperImage)
+    $sh = 'f=/data/steamapps/appmanifest_$A.acf; [ -f $f ] || exit 4; cat $f'
+    $out = & docker run --rm -v ($Volume + ':/data:ro') -e ('A=' + $AppId) $HelperImage sh -c $sh 2>&1
+    if ($LASTEXITCODE -eq 4) { return }
+    if ($LASTEXITCODE -ne 0) { throw "Steam-manifest lezen mislukt: $(($out | Out-String).Trim())" }
+    $out | ForEach-Object { "$_" }
+}
+
+# The newest public build of a Steam app, asked with SteamCMD inside the running container.
+$script:HostScript.SteamLatestBuild = {
+    param([string]$Container, [string]$SteamCmd, [string]$User, [string]$AppId)
+    $a = @('exec')
+    if ($User) { $a += @('-u', $User) }
+    $a += @($Container, $SteamCmd, '+login', 'anonymous', '+app_info_update', '1', '+app_info_print', $AppId, '+quit')
+    $out = & docker @a 2>&1
+    $text = ($out | ForEach-Object { "$_" }) -join "`n"
+    # \x22 is a double quote: "branches" { "public" { "buildid" "123" ...
+    $m = [regex]::Match($text, '\x22branches\x22\s*\{\s*\x22public\x22\s*\{\s*\x22buildid\x22\s*\x22(\d+)\x22')
+    if ($m.Success) { $m.Groups[1].Value }
+}
+
+# Before a Steam game update: put the manifest of the installed build aside and remove a stuck
+# download. Steam refuses anonymous logins the manifest of an old build ("Access Denied", state
+# 0x6); without it, SteamCMD checks the files against the newest build and downloads what changed.
+$script:HostScript.SteamPrepareUpdate = {
+    param([string]$Volume, [string]$AppId, [string]$HelperImage)
+    $sh = 'cd /data/steamapps 2>/dev/null || exit 0; if [ -f appmanifest_$A.acf ]; then mv -f appmanifest_$A.acf appmanifest_$A.acf.old; fi; rm -rf downloading/$A temp/$A'
+    $out = & docker run --rm -v ($Volume + ':/data') -e ('A=' + $AppId) $HelperImage sh -c $sh 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Steam-update voorbereiden mislukt: $(($out | Out-String).Trim())" }
+}

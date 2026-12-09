@@ -163,6 +163,25 @@ Describe 'Unturned on real Docker' -Tag 'Integration' -Skip:(-not $dockerOk) {
         @($files | Where-Object { $_ -like 'Servers/Default/Level/*.dat' }).Count | Should -BeGreaterThan 0   # the world itself
     }
 
+    It 'checks the installed Steam build against the newest one' {
+        $r = Test-GameServerUpdate -Name $name
+        $r.InstalledBuild | Should -Match '^\d+$'
+        $r.LatestBuild | Should -Be $r.InstalledBuild
+        $r.UpdateAvailable | Should -BeFalse
+    }
+    It 'updates a running server with a stale Steam manifest: restarts it and installs the newest build' {
+        $latest = (Test-GameServerUpdate -Name $name).LatestBuild
+        # The situation from a real server: the manifest names an older build than the newest.
+        & docker exec -u steam $container sed -i -E 's/("buildid"[[:space:]]+")[0-9]+/\1100/' /serverdata/serverfiles/steamapps/appmanifest_1110390.acf
+        (Test-GameServerUpdate -Name $name -WarningAction SilentlyContinue).GameUpdate | Should -BeTrue
+        $r = Update-GameServer -Name $name -Confirm:$false
+        $r.OldBuild | Should -Be '100'
+        $r.NewBuild | Should -Be $latest
+        $r.Message | Should -BeLike "*build 100 -> $latest*"
+        (Test-GameServerHealth -Name $name).Healthy | Should -BeTrue
+        (Get-GameServer -Name $name).UpdateAvailable | Should -BeFalse
+    }
+
     It 'stops cleanly with the shutdown command (exit code 0, not killed)' {
         Stop-GameServer -Name $name
         $s = Get-GameServer -Name $name

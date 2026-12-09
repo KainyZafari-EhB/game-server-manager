@@ -104,6 +104,25 @@ Describe 'Invoke-GameServerMonitor' {
         Get-GsmLog -Server 'mc' | Where-Object result -eq 'Recovered' | Should -Not -BeNullOrEmpty
         (InModuleScope GameServerManager { Get-GsmServerRecord -Name 'mc' }).ReadyForStart | Should -Be 's1'
     }
+
+    It 'checks for a newer version once a started server is ready, not every round' {
+        $file = InModuleScope GameServerManager { Get-GsmPath -Name Settings }
+        $saved = Get-Content $file -Raw
+        try {
+            $s = $saved | ConvertFrom-Json -AsHashtable; $s.UpdateCheck = @{ OnStart = $true }; $s | ConvertTo-Json -Depth 6 | Set-Content $file
+            Mock Test-GameServerUpdate -ModuleName GameServerManager -MockWith { }
+            $script:running = $true
+            1..3 | ForEach-Object { Invoke-GameServerMonitor | Out-Null }
+            Should -Invoke Test-GameServerUpdate -ModuleName GameServerManager -Times 1 -Exactly -ParameterFilter { $Name -eq 'mc' }
+        }
+        finally { $saved | Set-Content $file }
+    }
+    It 'does not check when UpdateCheck.OnStart is off' {
+        Mock Test-GameServerUpdate -ModuleName GameServerManager -MockWith { }
+        $script:running = $true
+        Invoke-GameServerMonitor | Out-Null
+        Should -Invoke Test-GameServerUpdate -ModuleName GameServerManager -Times 0
+    }
 }
 
 Describe 'Test-GsmTaskDue' {

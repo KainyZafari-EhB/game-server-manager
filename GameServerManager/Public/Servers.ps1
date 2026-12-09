@@ -223,6 +223,8 @@ function Get-GameServer {
             StartedAt    = if ($container) { $container.StartedAt } else { $null }
             LastUpdate   = $rec.LastUpdate
             BackupCopyTo = Get-GsmOptional $rec.Backup 'CopyToHost'
+            UpdateAvailable = [bool]((Get-GsmOptional $rec 'UpdateCheck') -and $rec.UpdateCheck.Available)
+            UpdateCheck  = Get-GsmOptional $rec 'UpdateCheck'
             # From the last monitor round (games with a Steam query): "2/24", or $null.
             Players      = if ($container -and $container.Running -and $rec.LastQuery -and $rec.LastQuery.Responding) { "$($rec.LastQuery.Players)/$($rec.LastQuery.MaxPlayers)" } else { $null }
             ExitCode     = if ($container -and -not $container.Running) { $container.ExitCode } else { $null }

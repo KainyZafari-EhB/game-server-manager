@@ -87,6 +87,7 @@ function Invoke-GameServerMonitor {
 
     $toRestart = [System.Collections.Generic.List[string]]::new()
     $toRecycle = [System.Collections.Generic.List[string]]::new()   # running but not answering: stop + start
+    $justReady = [System.Collections.Generic.List[string]]::new()   # ready for the first time since its start
     foreach ($rec in $records | Sort-Object Host, Name) {
         $reachable = $stateByHost.ContainsKey($rec.Host)
         $state = $stateOf[$rec.Name]
@@ -134,7 +135,10 @@ function Invoke-GameServerMonitor {
             }
         }
 
-        if ($d.Status -eq 'Healthy' -and $state) { $rec.ReadyForStart = $state.StartedAt }
+        if ($d.Status -eq 'Healthy' -and $state) {
+            if ($rec.ReadyForStart -ne $state.StartedAt) { $justReady.Add($rec.Name) }
+            $rec.ReadyForStart = $state.StartedAt
+        }
         $rec.LastMonitorStatus = $d.Status
         $rec.QueryFailures = $d.QueryFailures
         $rec.LastQuery = if ($query) {
@@ -163,6 +167,14 @@ function Invoke-GameServerMonitor {
     if ($toRecycle.Count) {
         Invoke-GsmServerAction -Name $toRecycle -Action Stop -ErrorAction Continue
         Invoke-GsmServerAction -Name $toRecycle -Action Start -StartedBy 'monitor' -ErrorAction Continue
+    }
+
+    # A server that has just started: is there a newer version? (says so once per new version)
+    if ($justReady.Count -and (Get-GsmOptional $settings.UpdateCheck 'OnStart')) {
+        foreach ($n in $justReady) {
+            try { Test-GameServerUpdate -Name $n | Out-Null }
+            catch { Write-GsmLog -Level DEBUG -Message "Versiecontrole van '$n' mislukt: $($_.Exception.Message)" -Server $n -Action 'Update' -Result 'Skipped' }
+        }
     }
 }
 

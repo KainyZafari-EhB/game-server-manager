@@ -310,15 +310,33 @@ Describe 'Usage charts' {
 }
 
 Describe 'Update section' {
-    It 'shows the image and a button that asks first' {
-        $html = Get-GsmUpdateHtml -Name 'mc' -Image 'itzg/minecraft-server:latest'
+    It 'shows the image, asks first, and can check now' {
+        $html = Get-GsmUpdateHtml -Name 'mc' -Image 'itzg/minecraft-server:latest' -Running
         $html | Should -BeLike '*<code>itzg/minecraft-server:latest</code>*'
-        $html | Should -BeLike '*action="/servers/mc/update"*confirm(*'
-        $html | Should -BeLike '*Nog niet bijgewerkt*'
+        $html | Should -BeLike '*action="/servers/mc/update"*confirm(*verliezen even de verbinding*'
+        $html | Should -BeLike '*action="/servers/mc/update-check"*'
+        $html | Should -BeLike '*Nog niet gecontroleerd*'
     }
-    It 'shows a rolled back update in red with the reason' {
+    It 'shows a new version prominently' {
+        $check = [pscustomobject]@{ At = '2026-12-09T10:00:00'; Available = $true
+            Image = [pscustomobject]@{ Available = $true; Error = $null }; Game = [pscustomobject]@{ Available = $true; Failed = $false; Installed = '100'; Latest = '200'; Error = $null } }
+        $html = Get-GsmUpdateHtml -Name 'ut' -Image 'x' -UpdateCheck $check
+        $html | Should -BeLike '*flash warn*nieuwe versie beschikbaar*build <code>200</code> (nu <code>100</code>)*Docker-image*'
+        $html | Should -BeLike '*button class="primary"*Bijwerken en herstarten*'
+    }
+    It 'says the newest version is installed' {
+        $check = [pscustomobject]@{ At = '2026-12-09T10:00:00'; Available = $false; Image = [pscustomobject]@{ Available = $false; Error = $null }; Game = $null }
+        Get-GsmUpdateHtml -Name 'mc' -Image 'x' -UpdateCheck $check | Should -BeLike '*badge ok*Nieuwste versie*'
+    }
+    It 'shows a failed or rolled back update in red with the reason' {
         $last = [pscustomobject]@{ At = '2026-12-09T10:00:00'; Result = 'RolledBack'; Error = 'niet klaar binnen 300 s' }
         Get-GsmUpdateHtml -Name 'mc' -Image 'x' -LastUpdate $last | Should -BeLike '*flash error*teruggezet: niet klaar binnen 300 s*'
+        $last = [pscustomobject]@{ At = '2026-12-09T10:00:00'; Result = 'GameFailed'; Error = 'Steam kon niet' }
+        Get-GsmUpdateHtml -Name 'mc' -Image 'x' -LastUpdate $last | Should -BeLike '*flash error*mislukt: Steam kon niet*'
+    }
+    It 'reads missing properties without errors' {
+        Get-GsmWebProperty -Object ([pscustomobject]@{ A = 1 }) -Name 'B' | Should -BeNullOrEmpty
+        Get-GsmWebProperty -Object @{ A = 1 } -Name 'A' | Should -Be 1
     }
 }
 
@@ -369,6 +387,10 @@ Describe 'Start page' {
         $html = Get-GsmHomeHtml -Servers $servers
         $html | Should -BeLike '*id="aandacht"*href="/servers/fac"*exit code 1*'
     }
+    It 'shows on the card when a newer version is available' {
+        $s = [pscustomobject]@{ Name = 'mc'; Game = 'minecraft-java'; Host = 'local'; Status = 'Running'; Players = $null; Error = $null; UpdateAvailable = $true }
+        Get-GsmHomeHtml -Servers $s | Should -BeLike '*href="/servers/mc#versie">Nieuwe versie beschikbaar*'
+    }
     It 'shows every server as a card with its buttons and a link to joining' {
         $html = Get-GsmHomeHtml -Servers $servers -GameNames @{ 'minecraft-java' = 'Minecraft (Java Edition)' }
         $html | Should -BeLike '*class="card"*Minecraft (Java Edition)*2/20 spelers*action="/servers/mc/stop"*href="/servers/mc#join"*'
@@ -404,5 +426,27 @@ Describe 'Phone guide' {
         $g.Title | Should -Be 'De webinterface op je gsm gebruiken'
         $g.Html | Should -Not -BeLike '*<h1*'
         $g.Html | Should -BeLike '*New-NetFirewallRule*'
+    }
+}
+
+Describe 'Minecraft action buttons' {
+    BeforeAll {
+        $script:mcActs = InModuleScope GameServerManager {
+            $p = Get-GameProfile -Id minecraft-java
+            foreach ($a in $p.Actions) {
+                [pscustomobject]@{ Id = $a.Id; Group = $a.Group; Label = $a.Label; Description = $a.Description; Fields = @($a['Fields'] | Where-Object { $_ }); Confirm = $a['Confirm']; NeedsCheats = $false; Available = $true; Reason = $null }
+            }
+        }
+        $script:mcHtml = Get-GsmActionHtml -Name 'mc' -Actions $mcActs
+    }
+    It 'shows item suggestions under the item field, and any item can still be typed' {
+        $mcHtml | Should -BeLike '*id="f-give-item"*list="sug-f-give-item"*<datalist id="sug-f-give-item"><option value="diamond">*'
+    }
+    It 'asks for a player name, not a Steam ID' {
+        $mcHtml | Should -BeLike '*class="player"*placeholder="spelersnaam"*'
+        $mcHtml | Should -Not -BeLike '*Steam ID*'
+    }
+    It 'has the usual buttons in their groups' {
+        foreach ($label in 'Item geven', 'Spelmodus', 'Dag', 'Weer', 'Wie is online?', 'Speler verbannen') { $mcHtml | Should -BeLike "*$label*" }
     }
 }
