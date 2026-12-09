@@ -342,3 +342,13 @@ Describe 'Back-up copy section' {
         Get-GsmBackupCopyHtml -Name 'mc' -OtherHosts 'pc2' -CopyTo 'pc2' -CopiesError 'timeout' | Should -BeLike '*niet bereikbaar: timeout*'
     }
 }
+
+Describe 'Move section' {
+    It 'asks for a second host when there is none' {
+        Get-GsmMoveHtml -Name 'mc' | Should -BeLike '*tweede host*'
+    }
+    It 'offers the other hosts and asks before moving' {
+        $html = Get-GsmMoveHtml -Name 'mc' -OtherHosts 'pc2'
+        $html | Should -BeLike '*action="/servers/mc/move"*confirm(*<option value="pc2">pc2</option>*'
+    }
+}

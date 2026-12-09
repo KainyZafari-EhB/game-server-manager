@@ -107,3 +107,39 @@ Describe 'Back-ups copied to the second host' -Tag 'Integration' -Skip:(-not $do
         & docker exec $hostContainer docker run --rm -v gsm-backups:/b alpine:3.20 ls /b | Should -Not -Contain $local
     }
 }
+
+Describe 'Moving a server between hosts' -Tag 'Integration' -Skip:(-not $dockerOk) {
+    BeforeAll {
+        $script:mv = 'it-mov-' + (Get-Random -Maximum 99999)
+        New-GameServer -Name $mv -Game 'copytest' -HostName 'local' | Out-Null
+        & docker exec "gsm-$mv" sh -c 'head -c 5000000 /dev/urandom > /data/world.bin'
+        $script:mvHash = (& docker exec "gsm-$mv" sha256sum /data/world.bin).Split(' ')[0]
+    }
+    AfterAll {
+        if (Get-GameServer | Where-Object Name -eq $mv) { Remove-GameServer -Name $mv -RemoveBackups -Confirm:$false }
+        & docker volume rm "gsm-$mv-data" *> $null
+    }
+    It 'moves a running server with its world to the second host' {
+        $s = Move-GameServer -Name $mv -DestinationHost 'remote1' -Confirm:$false
+        $s.Host | Should -Be 'remote1'
+        $s.Status | Should -Be 'Running'
+        (& docker exec $hostContainer docker exec "gsm-$mv" sha256sum /data/world.bin).Split(' ')[0] | Should -Be $mvHash
+        & docker ps -a --format '{{.Names}}' | Should -Not -Contain "gsm-$mv"
+        & docker volume ls -q | Should -Not -Contain "gsm-$mv-data"
+        (Test-GameServerHealth -Name $mv).Healthy | Should -BeTrue
+    }
+    It 'moves it back, also when it is stopped' {
+        Stop-GameServer -Name $mv | Out-Null
+        $s = Move-GameServer -Name $mv -DestinationHost 'local' -Confirm:$false
+        $s.Host | Should -Be 'local'
+        $s.Status | Should -Be 'Stopped'
+        & docker run --rm -v "gsm-$($mv)-data:/d:ro" alpine:3.20 sha256sum /d/world.bin | ForEach-Object { $_.Split(' ')[0] } | Should -Be $mvHash
+        & docker exec $hostContainer docker ps -a --format '{{.Names}}' | Should -Not -Contain "gsm-$mv"
+    }
+    It 'leaves everything on the old host when the new one cannot take it' {
+        & docker exec $hostContainer docker volume create "gsm-$mv-data" | Out-Null
+        { Move-GameServer -Name $mv -DestinationHost 'remote1' -Confirm:$false -WarningAction SilentlyContinue } | Should -Throw '*niet overschreven*'
+        (Get-GameServer -Name $mv).Host | Should -Be 'local'
+        & docker exec $hostContainer docker volume rm "gsm-$mv-data" | Out-Null
+    }
+}

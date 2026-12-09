@@ -11,6 +11,8 @@ $script:NotificationEvents = [ordered]@{
     'Monitor/Missing'      = @{ Title = 'Container ontbreekt'; Color = 0xDC2626 }
     'Monitor/Unknown'      = @{ Title = 'Host niet bereikbaar'; Color = 0xF59E0B }
     'Backup/Failed'        = @{ Title = 'Back-up mislukt'; Color = 0xDC2626 }
+    'Move/Success'         = @{ Title = 'Server verplaatst'; Color = 0x16A34A }
+    'Move/Failed'          = @{ Title = 'Verplaatsen mislukt (server staat nog op de oude host)'; Color = 0xDC2626 }
     'CopyBackup/Failed'    = @{ Title = 'Back-up kopiëren naar andere host mislukt'; Color = 0xDC2626 }
     'Autosave/Failed'      = @{ Title = 'Automatisch opslaan mislukt'; Color = 0xDC2626 }
     'Update/Success'       = @{ Title = 'Server bijgewerkt'; Color = 0x16A34A }

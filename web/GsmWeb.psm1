@@ -449,6 +449,25 @@ $setting<p>$now</p>
 "@
 }
 
+function Get-GsmMoveHtml {
+    <#
+    .SYNOPSIS
+        "Naar een andere computer verplaatsen": choose the destination host; asks first.
+    #>
+    param([Parameter(Mandatory)][string]$Name, [string[]]$OtherHosts = @())
+    $n = [uri]::EscapeDataString($Name)
+    $inner = if (-not $OtherHosts) {
+        '<p class="hint">Verplaatsen kan pas als er een tweede host is (pagina <b>Hosts</b>).</p>'
+    }
+    else {
+        $options = ($OtherHosts | ForEach-Object { "<option value=`"$(E $_)`">$(E $_)</option>" }) -join ''
+        "<p class=`"hint`">De server wordt gestopt, de wereld gaat mee (eerst een back-up), en hij start op de andere computer. Pas als hij daar klaar is, wordt hij hier verwijderd; lukt het niet, dan blijft alles hier. Spelers moeten daarna het nieuwe adres gebruiken.</p>" +
+        "<form method=`"post`" action=`"/servers/$n/move`" onsubmit=`"return confirm('Server $(E $Name) verplaatsen? Hij is een paar minuten niet bereikbaar.')`">$(Get-GsmCsrfFieldHtml)" +
+        "<label for=`"destination`">Naar</label> <select id=`"destination`" name=`"destination`">$options</select> <button data-busy=`"Verplaatsen... (dit kan enkele minuten duren)`">Verplaatsen</button></form>"
+    }
+    "<details class=`"advanced`" id=`"verplaatsen`"><summary>Naar een andere computer verplaatsen</summary>$inner</details>"
+}
+
 function Get-GsmNiceMax {
     # Top of a chart's value axis: a round number at or above the highest value (1, 2, 2.5, 5 x 10^n).
     param([double]$Value, [double]$Minimum = 1)

@@ -63,7 +63,8 @@ Extra's uit het voorstel:
 | CPU/RAM-grafieken | Gedaan: de monitor meet elke ronde elke draaiende server (`docker stats`, één aanroep per host); `Get-GameServerUsage`, en op de pagina van de server twee grafieken (1 uur tot 7 dagen) met hover, toetsenbord en een tabel |
 | Updates met rollback | Gedaan: `Update-GameServer` en de knop *Bijwerken* (sectie *Versie*). Back-up vooraf, nieuwe image, wachten op de klaar-regel; werkt de nieuwe versie niet, dan komen de vorige image en de wereld van voor de update terug (getest met een kapotte versie die de wereld wist en crasht) |
 | Back-ups naar een andere host | Gedaan: `Set-GameServerBackup -CopyToHost`, `Copy-GameServerBackup`, `Restore-GameServer -FromHost` en in de web-UI *Kopie op een andere computer*. Het bestand gaat in stukken via de beheercomputer (de hosts hoeven elkaar niet te bereiken) en wordt bij aankomst met SHA-256 gecontroleerd; een beschadigde kopie wordt weggegooid. Getest met de gesimuleerde tweede host over SSH |
-| Servers verplaatsen, extra games | Niet gedaan |
+| Servers verplaatsen | Gedaan: `Move-GameServer -DestinationHost` en in de web-UI *Naar een andere computer verplaatsen*. Eerst controles op de nieuwe host (RAM/CPU/schijf, poorten: dezelfde nummers als ze vrij zijn, geen bestaande wereld), dan stoppen, back-up, kopie, container en wereld op de nieuwe host, starten en wachten tot hij klaar is; pas daarna wordt de oude host opgeruimd. Lukt het niet, dan blijft de server op de oude host. Getest heen en terug met de tweede host over SSH |
+| Extra games | Niet gedaan |
 
 ## Vereisten
 
@@ -102,6 +103,7 @@ Save-GameServer survival
 
 Update-GameServer survival                    # nieuwste image; start hij niet, dan terug naar de vorige versie
 Backup-GameServer survival                    # wereld + config
+Move-GameServer survival -DestinationHost pc-jan   # met wereld en al naar een andere computer
 Set-GameServerBackup survival -CopyToHost pc-jan   # elke back-up ook op een andere computer
 Restore-GameServer survival -Backup <naam> -FromHost pc-jan   # terughalen als de eigen host ze kwijt is naar volume 'gsm-backups' op de host
 Get-GameServerBackup survival                 # nieuwste eerst

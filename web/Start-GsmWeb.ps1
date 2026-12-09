@@ -389,6 +389,7 @@ $(Get-GsmLiveOutputHtml -Name $name)
 <div class="hint">Bijvoorbeeld <code>say Hallo iedereen</code> om een bericht in de chat te zetten. Het antwoord van de server verschijnt hierboven.</div></form></details>
 <section><h2>Recente gebeurtenissen</h2><p class="hint">Wat er de laatste tijd met deze server gebeurde, en door wie.</p>
 <table class="cards"><tbody>$($lrows -join '')</tbody></table><p><a href="/logs?server=$n">Alles bekijken</a></p></section>
+$(Get-GsmMoveHtml -Name $name -OtherHosts $otherHosts)
 <details class="advanced danger-zone"><summary>Server verwijderen</summary>
 <form method="post" action="/servers/$n/remove" onsubmit="return confirm('Server $(E $name) verwijderen?')">$(Get-GsmCsrfFieldHtml)
 <label><input type="checkbox" name="keepData" value="1" checked> Wereld bewaren (dan kun je later een server met dezelfde naam maken en verder spelen)</label>
@@ -500,6 +501,16 @@ $(Get-GsmLiveOutputHtml -Name $name)
             Copy-GameServerBackup -Name $name -DestinationHost $to -Confirm:$false | Out-Null
         } | Out-Null
         Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))#kopie"
+    }
+
+    Add-PodeRoute -Method Post -Path '/servers/:name/move' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $name = $WebEvent.Parameters['name']
+        $destination = "$($WebEvent.Data['destination'])"
+        Invoke-GsmWebAction -Success "Server '$name' staat nu op '$destination'. Spelers gebruiken het nieuwe adres (zie Meedoen)." -ScriptBlock {
+            Move-GameServer -Name $name -DestinationHost $destination -Confirm:$false | Out-Null
+        } | Out-Null
+        Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))"
     }
 
     Add-PodeRoute -Method Post -Path '/servers/:name/remove' -Authentication Login -ScriptBlock {

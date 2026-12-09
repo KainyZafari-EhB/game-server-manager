@@ -1,3 +1,18 @@
+function Get-GsmUsedPort {
+    <#
+    .SYNOPSIS
+        The ports that are taken on a host ("tcp/25565"): bound there now, or reserved by one of
+        our servers on it (also stopped ones).
+    #>
+    param([Parameter(Mandatory)]$GsmHost)
+    $used = [System.Collections.Generic.List[string]]::new()
+    foreach ($p in @(Invoke-GsmOnSingleHost -GsmHost $GsmHost -ScriptBlock $script:HostScript.UsedPorts)) { $used.Add($p) }
+    foreach ($other in @(Get-GsmServerRecord | Where-Object Host -eq $GsmHost.Name)) {
+        foreach ($p in @($other.Ports)) { $used.Add("$($p.Protocol)/$($p.HostPort)") }
+    }
+    , $used
+}
+
 function Get-GsmImageTag {
     # The server's own tags for its image: 'current' (in use) and 'previous' (to roll back to).
     param([Parameter(Mandatory)][string]$Name, [ValidateSet('current', 'previous')][string]$Which = 'current')

@@ -81,11 +81,7 @@
     }
 
     # 2. Ports: bound on the host + reserved by our other servers on that host (also stopped ones)
-    $used = [System.Collections.Generic.List[string]]::new()
-    foreach ($p in @(Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.UsedPorts)) { $used.Add($p) }
-    foreach ($other in @(Get-GsmServerRecord | Where-Object Host -eq $HostName)) {
-        foreach ($p in @($other.Ports)) { $used.Add("$($p.Protocol)/$($p.HostPort)") }
-    }
+    $used = Get-GsmUsedPort -GsmHost $gsmHost
     try {
         $ports = Resolve-GsmPortMapping -ProfilePorts $gameProfile.Ports -Requested $Port -UsedPorts $used -SearchRange $settings.PortSearchRange
     }
