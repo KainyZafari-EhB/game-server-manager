@@ -99,6 +99,38 @@ Describe 'Unturned on real Docker' -Tag 'Integration' -Skip:(-not $dockerOk) {
         $info.MaxPlayers | Should -BeGreaterThan 0
     }
 
+    It 'answers the module''s own Steam query the same way' {
+        $q = Test-GameServerQuery -Name $name
+        $q.Responding | Should -BeTrue
+        $q.PasswordRequired | Should -BeTrue
+        $q.Port | Should -Be $gamePort
+        $q.MaxPlayers | Should -Be (Get-A2SInfo -Port $gamePort).MaxPlayers
+    }
+
+    It 'the monitor asks the query and shows the players' {
+        $m = Invoke-GameServerMonitor | Where-Object Name -eq $name
+        $m.Status | Should -Be 'Healthy'
+        $m.Players | Should -Be 0
+        (Get-GameServer -Name $name).Players | Should -Match '^0/\d+$'
+    }
+
+    It 'notices a server that hangs (container runs, game does not answer) and restarts it' {
+        $file = Join-Path $env:GSM_HOME 'settings.json'
+        $settings = Get-Content $file -Raw | ConvertFrom-Json -AsHashtable
+        $settings.Query = @{ WarnAfter = 2; RestartAfter = 3; TimeoutMilliseconds = 1000 }
+        $settings | ConvertTo-Json -Depth 5 | Set-Content $file
+        & docker pause $container | Out-Null   # the process freezes, like a game that hangs
+        (Invoke-GameServerMonitor -WarningAction SilentlyContinue | Where-Object Name -eq $name).Status | Should -Be 'Healthy'   # first miss: grace
+        (Invoke-GameServerMonitor -WarningAction SilentlyContinue | Where-Object Name -eq $name).Status | Should -Be 'Unresponsive'
+        (Test-GameServerHealth -Name $name).Healthy | Should -BeFalse
+        $third = Invoke-GameServerMonitor -WarningAction SilentlyContinue | Where-Object Name -eq $name
+        $third.Action | Should -Be 'Restart'
+        & docker inspect -f '{{.State.Paused}}' $container | Should -Be 'false'
+        Wait-Healthy | Should -BeTrue
+        (Test-GameServerQuery -Name $name).Responding | Should -BeTrue
+        (Get-GameServer -Name $name).Status | Should -Be 'Recovered'
+    }
+
     It 'shows a Server Code and the address with the port in the join info' {
         $j = Get-GameServerJoinInfo -Name $name
         $j.ServerCode | Should -Match '^\d{10,}$'

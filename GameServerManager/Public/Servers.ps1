@@ -204,6 +204,9 @@ function Get-GameServer {
     .DESCRIPTION
         Status: Running, Stopped, Crashed (stopped while it should run), Recovered
         (restarted by the monitor), Missing (container gone) or Unknown (host unreachable).
+        Players comes from the monitor's last Steam query (games that have one).
+    .EXAMPLE
+        Get-GameServer | Format-Table Name, Game, Host, Status, Players
     #>
     [CmdletBinding()]
     param(
@@ -244,6 +247,8 @@ function Get-GameServer {
             Ports        = (@($rec.Ports) | ForEach-Object { "$($_.Protocol)/$($_.HostPort)" }) -join ', '
             DesiredState = $rec.DesiredState
             StartedAt    = if ($container) { $container.StartedAt } else { $null }
+            # From the last monitor round (games with a Steam query): "2/24", or $null.
+            Players      = if ($container -and $container.Running -and $rec.LastQuery -and $rec.LastQuery.Responding) { "$($rec.LastQuery.Players)/$($rec.LastQuery.MaxPlayers)" } else { $null }
             ExitCode     = if ($container -and -not $container.Running) { $container.ExitCode } else { $null }
             Error        = if ($errorByHost.ContainsKey($rec.Host)) { $errorByHost[$rec.Host] } elseif ($rec.Host -notin @($knownHosts | ForEach-Object Name)) { "Host '$($rec.Host)' staat niet meer in hosts.csv" } else { $null }
         }
@@ -316,7 +321,12 @@ function Remove-GameServer {
 function Test-GameServerHealth {
     <#
     .SYNOPSIS
-        Healthcheck: is the container running and has the profile's "ready" line appeared?
+        Healthcheck: is the container running, has the profile's "ready" line appeared, and (for
+        games with a Steam query) does the game answer the query?
+    .DESCRIPTION
+        QueryOk is $null for games without a query (Minecraft) or when the server is not ready.
+    .EXAMPLE
+        Test-GameServerHealth survival
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory, ValueFromPipeline, ValueFromPipelineByPropertyName)][string[]]$Name)
@@ -327,13 +337,22 @@ function Test-GameServerHealth {
             $gameProfile = Get-GameProfile -Id $rec.Game
             $gsmHost = Get-GsmHost -Name $rec.Host
             $h = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.Health -ArgumentList $rec.Container, $gameProfile.ReadyPattern
+            $queryOk = $null
+            $players = $null
+            if ($h.Running -and $h.Ready -and (Get-GsmQueryPort -Record $rec -GameProfile $gameProfile)) {
+                $q = Test-GameServerQuery -Name $n -TimeoutMilliseconds (Get-GsmSetting).Query.TimeoutMilliseconds
+                $queryOk = $q.Responding
+                $players = $q.Players
+            }
             [pscustomobject]@{
                 PSTypeName = 'Gsm.Health'
                 Name       = $n
                 Host       = $rec.Host
                 Running    = $h.Running
                 Ready      = $h.Ready
-                Healthy    = ($h.Running -and $h.Ready)
+                QueryOk    = $queryOk
+                Players    = $players
+                Healthy    = ($h.Running -and $h.Ready -and $queryOk -ne $false)
                 ExitCode   = $h.ExitCode
             }
         }

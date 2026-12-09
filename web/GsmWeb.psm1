@@ -13,7 +13,7 @@ function Get-GsmStatusClass {
         { $_ -in 'Running', 'Healthy' } { 'ok'; break }
         { $_ -in 'Recovered', 'Starting' } { 'info'; break }
         'Stopped' { 'muted'; break }
-        { $_ -in 'Unknown', 'NotReady' } { 'warn'; break }
+        { $_ -in 'Unknown', 'NotReady', 'Unresponsive' } { 'warn'; break }
         default { 'bad' }   # Crashed, Missing, GaveUp
     }
 }
@@ -35,7 +35,7 @@ function Get-GsmStatusLabel {
     $labels = @{
         Running = 'Draait'; Stopped = 'Gestopt'; Crashed = 'Gecrasht'; Recovered = 'Hersteld'
         Missing = 'Container ontbreekt'; Unknown = 'Onbekend (host onbereikbaar)'
-        Healthy = 'Gezond'; Starting = 'Start op'; NotReady = 'Niet klaar'; GaveUp = 'Opgegeven'
+        Healthy = 'Gezond'; Starting = 'Start op'; NotReady = 'Niet klaar'; GaveUp = 'Opgegeven'; Unresponsive = 'Reageert niet'
     }
     if ($labels.ContainsKey($Status)) { $labels[$Status] } else { $Status }
 }

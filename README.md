@@ -58,7 +58,7 @@ Extra's uit het voorstel:
 | Debugconsole in de webinterface (`kick`, `give`, ...) | Gedaan: live output van de server (`Get-GameServerOutput`, in de browser elke 2 seconden bijgewerkt), console én knoppen per game (`Actions` in het profiel), item- en voertuiglijst uit de gamebestanden |
 | Centrale logs met filter | Gedaan: pagina *Logs* (alle hosts, filter op niveau, host, server en aantal dagen) |
 | Integratietests | Gedaan: Minecraft, Unturned, de webinterface over HTTP, en een tweede host via SSH |
-| Healthcheck via Steam-query (A2S) | Niet in de module; de Unturned-integratietest doet wel een A2S-query om het wachtwoord te controleren |
+| Healthcheck via Steam-query (A2S) | Gedaan: `Test-GameServerQuery`; de monitor vraagt elke ronde de spelers op. Antwoordt een geladen server niet meer, dan wordt hij *Reageert niet* en daarna herstart (getest door de container te pauzeren) |
 | Updates met rollback, Discord-meldingen, CPU/RAM-grafieken, back-ups naar een andere host, servers verplaatsen, extra games | Niet gedaan |
 
 ## Vereisten
@@ -101,6 +101,7 @@ Get-GameServerBackup survival                 # nieuwste eerst
 Restore-GameServer survival -Backup survival-20261116-120000-manual.tar.gz   # maakt eerst een 'pre-restore'-back-up
 
 Invoke-GameServerMonitor                      # één ronde: healthcheck + automatische herstart
+Test-GameServerQuery vrienden                 # Steam-query (A2S): naam, map, spelers, wachtwoord
 Start-GsmScheduler                            # lus: monitor, autosaves, geplande back-ups, logrotatie (Ctrl+C stopt)
 ```
 
@@ -168,7 +169,9 @@ en de rapporten. Elke actie komt in de audit trail met de aangemelde gebruiker. 
 als PBKDF2-hash in `users.json` bewaard; formulieren zijn beschermd met een CSRF-token.
 
 Per server instelbaar bij `New-GameServer`: `-AutosaveMinutes` (standaard 15), `-BackupIntervalMinutes` (360)
-en `-BackupRetention` (7 back-ups). In `settings.json`: `Restart.MaxAttempts` (3) binnen `Restart.WindowMinutes` (30).
+en `-BackupRetention` (7 back-ups). In `settings.json`: `Restart.MaxAttempts` (3) binnen `Restart.WindowMinutes` (30). Voor games met een
+Steam-query (Unturned): `Query.WarnAfter` (2 rondes zonder antwoord = *Reageert niet*) en `Query.RestartAfter`
+(5 rondes = herstarten, telt mee voor het maximum; 0 = nooit).
 
 ## Configuratie (buiten de repository)
 

@@ -41,6 +41,13 @@ function Test-GsmGameProfile {
             $problems.Add("BackupPaths: ongeldig pad '$bp'")
         }
     }
+    $query = $GameProfile['Query']
+    if ($query) {
+        if ((Get-GsmOptional $query 'Protocol') -ne 'A2S') { $problems.Add("Query: Protocol moet 'A2S' zijn") }
+        if ((Get-GsmOptional $query 'Port') -notin @($GameProfile['Ports'] | Where-Object { $_ } | ForEach-Object { $_.Name })) {
+            $problems.Add("Query: Port '$(Get-GsmOptional $query 'Port')' is geen poortnaam van het profiel")
+        }
+    }
     foreach ($key in 'OutputSkipPattern') {
         if ($GameProfile[$key]) {
             try { $null = [regex]::new($GameProfile[$key]) } catch { $problems.Add("${key}: geen geldige regex") }

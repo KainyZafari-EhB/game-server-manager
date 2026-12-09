@@ -106,8 +106,9 @@ Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
             $n = [uri]::EscapeDataString($s.Name)
             $game = if ($gameNames.ContainsKey($s.Game)) { $gameNames[$s.Game] } else { $s.Game }
             $err = if ($s.Error) { "<div class=`"hint bad`">$(E $s.Error)</div>" } else { '' }
+            $players = if ($s.Players) { "<div class=`"hint`">$(E $s.Players) spelers</div>" } else { '' }
             "<tr><td data-label=`"Naam`"><a href=`"/servers/$n`">$(E $s.Name)</a></td><td data-label=`"Game`">$(E $game)</td><td data-label=`"Host`">$(E $s.Host)</td>" +
-            "<td data-label=`"Status`">$(Get-GsmBadgeHtml $s.Status)$err</td><td data-label=`"Poorten`">$(E $s.Ports)</td><td>$(Get-GsmServerActionHtml -Name $s.Name -Status $s.Status)</td></tr>"
+            "<td data-label=`"Status`">$(Get-GsmBadgeHtml $s.Status)$players$err</td><td data-label=`"Poorten`">$(E $s.Ports)</td><td>$(Get-GsmServerActionHtml -Name $s.Name -Status $s.Status)</td></tr>"
         }
         if (-not $rows) { $rows = '<tr><td colspan="6" class="muted">Je hebt nog geen servers. Klik op <b>Nieuwe server</b> om je eerste server te maken.</td></tr>' }
         $body = "<div class=`"toolbar`"><p class=`"lead`">Hier zie je al je gameservers. Klik op een naam voor de details en om te zien hoe spelers verbinden.</p><a class=`"button primary`" href=`"/servers/new`">+ Nieuwe server</a></div>" +
@@ -252,7 +253,12 @@ form.addEventListener('input', update); form.addEventListener('change', update);
         $gameNames = Get-GsmGameNameMap
         $game = if ($gameNames.ContainsKey($s.Game)) { $gameNames[$s.Game] } else { $s.Game }
         $h = $null
-        $health = try { $h = Test-GameServerHealth -Name $name; if ($h.Ready) { '<span class="ok">ja</span>' } elseif ($h.Running) { 'nog niet, de server start op' } else { 'nee, de server staat uit' } } catch { "<span class=`"bad`">$(E $_.Exception.Message)</span>" }
+        $health = try {
+            $h = Test-GameServerHealth -Name $name
+            if ($h.Ready -and $h.QueryOk -eq $false) { '<span class="warn">nee: de wereld is geladen, maar de server antwoordt niet op de Steam-query (zoals de serverlijst in het spel vraagt)</span>' }
+            elseif ($h.Ready) { '<span class="ok">ja</span>' + $(if ($null -ne $h.Players) { " &middot; $(E $h.Players) speler(s) online" } else { '' }) }
+            elseif ($h.Running) { 'nog niet, de server start op' } else { 'nee, de server staat uit' }
+        } catch { "<span class=`"bad`">$(E $_.Exception.Message)</span>" }
         # "What now?": one sentence that tells the user the next step for the current state.
         $next = switch ($s.Status) {
             { $_ -in 'Running', 'Recovered' } {

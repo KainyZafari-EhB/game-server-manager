@@ -11,6 +11,9 @@ $script:DefaultSettings = [ordered]@{
     HealthCheckIntervalSeconds = 60
     StartupTimeoutSeconds      = 300
     Restart                    = [ordered]@{ MaxAttempts = 3; WindowMinutes = 30 }
+    # Steam query (games with a Query in their profile): Unresponsive after WarnAfter unanswered
+    # rounds in a row, restart after RestartAfter (0 = never restart).
+    Query                      = [ordered]@{ WarnAfter = 2; RestartAfter = 5; TimeoutMilliseconds = 2000 }
     Web                        = [ordered]@{ Address = 'localhost'; Port = 8765 }
     # Backups are kept per host in this Docker volume; HelperImage runs tar.
     Backup                     = [ordered]@{ Volume = 'gsm-backups'; HelperImage = 'alpine:3.20' }

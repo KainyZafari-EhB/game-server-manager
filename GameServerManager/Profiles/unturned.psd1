@@ -50,6 +50,11 @@
     # loads the map (not even for LAN players), logging this line.
     LoginTokenErrorPattern = '(GSLT\) is invalid)'
 
+    # Healthcheck with the Steam server query (A2S_INFO) on the game port: the monitor asks it
+    # every round, so a server that hangs (container runs, game does not answer) is noticed.
+    # Verified: the query answers on the first port, also with a password set.
+    Query        = @{ Protocol = 'A2S'; Port = 'game' }
+
     MinResources = @{ MemoryGB = 2; CpuCores = 1; DiskGB = 6 }
 
     # Servers/Default/ holds the world (Level), players and config (Commands.dat).

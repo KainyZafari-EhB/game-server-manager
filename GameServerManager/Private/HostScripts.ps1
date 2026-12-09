@@ -346,3 +346,36 @@ $script:HostScript.Output = {
     if ($LASTEXITCODE -ne 0) { throw "Output lezen mislukt: $(($out | Out-String).Trim())" }
     $out | ForEach-Object { "$_" }
 }
+
+# Steam server query (A2S_INFO) to ports of this host itself (127.0.0.1), the way the server list
+# in a game asks a server for its name and players. Asking from the host avoids firewalls between
+# the control node and the host. A server may answer with a challenge first (0x41): then the
+# question is sent again with those 4 bytes. Returns the raw answer as base64 per port; the
+# caller reads it. No answer within the timeout = Error.
+$script:HostScript.SteamQuery = {
+    param([int[]]$Ports, [int]$TimeoutMilliseconds)
+    $request = [byte[]](@(0xFF, 0xFF, 0xFF, 0xFF, 0x54) + [Text.Encoding]::ASCII.GetBytes('Source Engine Query' + [char]0))
+    foreach ($port in $Ports) {
+        $udp = New-Object System.Net.Sockets.UdpClient
+        $udp.Client.ReceiveTimeout = $TimeoutMilliseconds
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        try {
+            $udp.Connect('127.0.0.1', $port)
+            [void]$udp.Send($request, $request.Length)
+            $ep = New-Object System.Net.IPEndPoint ([System.Net.IPAddress]::Any, 0)
+            $data = $udp.Receive([ref]$ep)
+            if ($data.Length -ge 9 -and $data[4] -eq 0x41) {
+                $again = [byte[]](@($request) + @($data[5..8]))
+                [void]$udp.Send($again, $again.Length)
+                $data = $udp.Receive([ref]$ep)
+            }
+            [pscustomobject]@{ Port = $port; Response = [Convert]::ToBase64String($data); Milliseconds = [int]$sw.ElapsedMilliseconds; Error = $null }
+        }
+        catch {
+            $msg = $_.Exception.Message
+            if ($_.Exception.InnerException) { $msg = $_.Exception.InnerException.Message }
+            [pscustomobject]@{ Port = $port; Response = $null; Milliseconds = $null; Error = $msg }
+        }
+        finally { $udp.Close() }
+    }
+}

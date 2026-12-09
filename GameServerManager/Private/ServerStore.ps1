@@ -18,6 +18,8 @@ $script:ServerRecordDefaults = [ordered]@{
     ReadyForStart     = $null
     LoginTokenSet     = $false
     Cheats            = $false
+    QueryFailures     = 0
+    LastQuery         = $null
 }
 
 function Get-GsmServerRecord {
