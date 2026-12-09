@@ -163,7 +163,7 @@ Describe 'Web interface over HTTP' -Tag 'Integration' -Skip:(-not $canRun) {
             $p = (Get-Page "/servers/$name/online").Content
             $p | Should -BeLike "*De gegevens van server <b>$name</b>*"
             $p | Should -BeLike "*data-label=`"Wat je invult`"><code>$port</code>*"
-            $p | Should -BeLike '*<code>TCP</code>*'
+            $p | Should -BeLike '*data-label="Wat je invult"><strong>TCP</strong>*'
             $p | Should -Not -Match '\{(poort|ip|adres|protocol|serverpagina)\}'
         }
         It 'sends a console command and shows the answer' {
