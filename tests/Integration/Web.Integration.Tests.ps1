@@ -92,18 +92,20 @@ Describe 'Web interface over HTTP' -Tag 'Integration' -Skip:(-not $canRun) {
     }
 
     Context 'Every page opens' {
-        It '<_> answers 200 with the menu' -TestCases @('/', '/servers', '/servers/new', '/help/gsm', '/hosts', '/logs', '/reports', '/notifications', '/help/gslt', '/help/internet/minecraft-java') {
+        It '<_> answers 200 with the menu' -TestCases @('/', '/servers', '/servers/new', '/help/gsm', '/hosts', '/logs', '/reports', '/notifications', '/help/gslt', '/help/internet/minecraft-java', '/help/internet/unturned') {
             $r = Get-Page $_
             $r.StatusCode | Should -Be 200
             Get-FinalPath $r | Should -Be $_
             $r.Content | Should -BeLike '*<nav>*'
         }
-        It 'shows the Minecraft internet guide from docs/, with its tables, and nothing for other names' {
+        It 'shows the internet guides from docs/, with their tables, and nothing for other names' {
             $p = (Get-Page '/help/internet/minecraft-java').Content
             $p | Should -BeLike '*<h1>Minecraft: vrienden laten meedoen via internet</h1>*'
-            $p | Should -BeLike '*<table>*Tailscale*'
+            $p | Should -BeLike '*<table>*playit.gg*Tailscale*'
             $p | Should -BeLike '*target="_blank" rel="noopener"*'
-            foreach ($bad in '/help/internet/unturned', '/help/internet/bestaat-niet', '/help/internet/..%2F..%2FREADME') {
+            $p | Should -Not -Match '\{(poort|ip|adres|protocol)\}'
+            (Get-Page '/help/internet/unturned').Content | Should -BeLike '*Server Code*304930*'
+            foreach ($bad in '/help/internet/bestaat-niet', '/help/internet/..%2F..%2FREADME', '/servers/bestaat-niet/online') {
                 { Get-Page $bad } | Should -Throw '*404*'
             }
         }
@@ -153,7 +155,16 @@ Describe 'Web interface over HTTP' -Tag 'Integration' -Skip:(-not $canRun) {
             $p | Should -BeLike '*De server is klaar*'
             $p | Should -BeLike '*<h2>Verbinden</h2>*'
             $p | Should -BeLike '*<h2>Wie mag erop?</h2>*'
-            $p | Should -BeLike '*Via internet*href="/help/internet/minecraft-java"*'
+            $p | Should -BeLike "*Via internet*href=`"/servers/$name/online`"*"
+            $p | Should -Not -BeLike '*Over het internet:*'
+        }
+        It 'shows the internet guide with this server''s own port and address filled in' {
+            $port = ((Get-GameServer -Name $name).Ports -split '/')[1]
+            $p = (Get-Page "/servers/$name/online").Content
+            $p | Should -BeLike "*De gegevens van server <b>$name</b>*"
+            $p | Should -BeLike "*data-label=`"Wat je invult`"><code>$port</code>*"
+            $p | Should -BeLike '*<code>TCP</code>*'
+            $p | Should -Not -Match '\{(poort|ip|adres|protocol|serverpagina)\}'
         }
         It 'sends a console command and shows the answer' {
             $r = Send-Form "/servers/$name/console" @{ command = 'list' }

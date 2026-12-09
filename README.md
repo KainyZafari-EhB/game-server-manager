@@ -160,9 +160,11 @@ Remove-GameServerWhitelist survival -Player Jan_2
 ```
 
 Minecraft heeft geen Server Code: spelers verbinden met `IP:poort`. Voor vrienden buiten je netwerk
-staat er een stap-voor-stap uitleg in [docs/minecraft-internet.md](docs/minecraft-internet.md): Tailscale,
-port forwarding (en hoe je ziet of je provider dat toelaat) of een tunnel. De webinterface toont
-dezelfde uitleg via *Verbinden → Via internet* (het profiel verwijst ernaar met `InternetGuide`).
+staat er een stap-voor-stap uitleg voor beginners in [docs/minecraft-internet.md](docs/minecraft-internet.md)
+(playit.gg, port forwarding of Tailscale) en voor Unturned in [docs/unturned-internet.md](docs/unturned-internet.md)
+(Server Code met een Steam-token, of port forwarding). Het profiel verwijst ernaar met `InternetGuide`.
+De webinterface toont die uitleg via *Verbinden → Via internet* op `/servers/<naam>/online`, met de poort,
+het protocol en het adres van **die** server al ingevuld (in de gids staan daarvoor `{poort}`, `{ip}`, ...).
 
 Webinterface en rapporten. De startpagina toont hoeveel servers draaien, welke aandacht nodig hebben, elke server als kaartje met start/stop, en de laatste waarschuwingen. Hoe je de webinterface op je gsm gebruikt, staat in [docs/gsm-verbinden.md](docs/gsm-verbinden.md) en in de webinterface onder *Op je gsm gebruiken*.
 

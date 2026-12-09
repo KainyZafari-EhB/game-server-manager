@@ -260,7 +260,7 @@ td.time{white-space:nowrap}.actions{display:flex;flex-wrap:wrap;gap:.35rem}butto
 @media (max-width:700px){main{padding:.5rem}table.cards thead{display:none}table.cards tr{display:block;padding:.6rem 0;border-bottom:1px solid var(--line)}
 table.cards td{display:flex;gap:.6rem;border:0;padding:.2rem .3rem}table.cards td[data-label]::before{content:attr(data-label);min-width:6.5rem;color:var(--muted);font-size:.85rem;font-weight:600}
 nav .user{margin-left:0;width:100%}}
-.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem;margin-bottom:1rem}.tile{display:flex;flex-direction:column;align-items:center;padding:.7rem .4rem;border:1px solid var(--line);border-radius:10px;color:var(--text);text-decoration:none;background:var(--bg)}.tile b{font-size:1.8rem;line-height:1.1}.tile span{color:var(--muted);font-size:.85rem}.tile.bad{border-color:var(--bad)}.tile.bad b{color:var(--bad)}.cardgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.7rem}.card{border:1px solid var(--line);border-radius:10px;padding:.7rem;display:flex;flex-direction:column;gap:.35rem}.card-head{display:flex;justify-content:space-between;align-items:center;gap:.5rem}.card .actions button{padding:.55rem .9rem}.card a.more{font-size:.85rem}ul.quick{list-style:none;padding:0;margin:0}ul.quick li{padding:.55rem 0;border-bottom:1px solid var(--line)}ul.quick li:last-child{border:0}#aandacht ul{margin:.3rem 0 0;padding-left:1.1rem}code.big{font-size:1.1rem;user-select:all}.lead{font-size:1.02rem;margin:.2rem 0 1rem}.toolbar{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;justify-content:space-between}.toolbar .lead{margin:0}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem;margin-bottom:1rem}.tile{display:flex;flex-direction:column;align-items:center;padding:.7rem .4rem;border:1px solid var(--line);border-radius:10px;color:var(--text);text-decoration:none;background:var(--bg)}.tile b{font-size:1.8rem;line-height:1.1}.tile span{color:var(--muted);font-size:.85rem}.tile.bad{border-color:var(--bad)}.tile.bad b{color:var(--bad)}.cardgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.7rem}.card{border:1px solid var(--line);border-radius:10px;padding:.7rem;display:flex;flex-direction:column;gap:.35rem}.card-head{display:flex;justify-content:space-between;align-items:center;gap:.5rem}.card .actions button{padding:.55rem .9rem}.card a.more{font-size:.85rem}ul.quick{list-style:none;padding:0;margin:0}ul.quick li{padding:.55rem 0;border-bottom:1px solid var(--line)}ul.quick li:last-child{border:0}#aandacht ul{margin:.3rem 0 0;padding-left:1.1rem}code.big{font-size:1.1rem;user-select:all}.lead{font-size:1.02rem;margin:.2rem 0 1rem}code{overflow-wrap:break-word}a{overflow-wrap:anywhere}.guide code,.guide a{overflow-wrap:anywhere}td code{white-space:nowrap}td,th{overflow-wrap:break-word}pre{white-space:pre-wrap;overflow-wrap:anywhere}.guide{line-height:1.55;max-width:900px}.guide-own{max-width:900px;box-sizing:border-box}.guide p,.guide li{max-width:72ch}.guide h2{margin-top:1.6rem;border-top:1px solid var(--line);padding-top:1rem}.guide h3{margin-top:1.2rem}.guide li{margin:.25rem 0}.guide table{margin:.6rem 0}.guide img{max-width:100%}.guide-own{border:1px solid var(--accent);border-radius:8px;padding:.5rem .8rem;margin:.5rem 0}@media (max-width:700px){th,td{padding:.4rem .35rem}tr>th:first-child{width:32%}td code{font-size:.85em}}@media (max-width:700px){.guide table,.guide tbody,.guide tr,.guide th,.guide td{display:block;width:100%}.guide thead{display:none}.guide tr{border-bottom:1px solid var(--line);padding:.45rem 0}.guide td{border:0;padding:.1rem 0}.guide td:first-child{font-weight:600}.guide td code{white-space:normal}.guide td[data-label]:not(:first-child)::before{content:attr(data-label) ': ';color:var(--muted);font-weight:400}}.toolbar{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;justify-content:space-between}.toolbar .lead{margin:0}
 a.button{display:inline-block;padding:.45rem .9rem;border-radius:6px;text-decoration:none;font-weight:600}a.button.primary{background:var(--accent);color:#fff}
 .step h2{display:flex;align-items:center;gap:.6rem;font-size:1.15rem;margin:.2rem 0 .6rem}.num{display:inline-flex;align-items:center;justify-content:center;width:1.8rem;height:1.8rem;border-radius:50%;background:var(--accent);color:#fff;font-size:.95rem;flex:none}
 .optional{font-size:.8rem;font-weight:500;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:.05rem .5rem}
@@ -273,7 +273,7 @@ details.danger-zone summary{color:var(--bad)}.summary{font-weight:600}button.big
 .action-card fieldset{border:0;padding:0;margin:0;min-width:0}.action-card label{font-size:.85rem;margin:.4rem 0 .15rem}.action-card input,.action-card select{background:var(--card);max-width:none}.action-card button{margin-top:.6rem}
 .action-title{font-weight:700}fieldset:disabled{opacity:.55}details.action-group{margin:.9rem 0}details.action-group>summary{cursor:pointer;font-weight:700;margin-bottom:.5rem}ul.players{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:.4rem}ul.players li{border:1px solid var(--line);border-radius:999px;padding:.15rem .3rem .15rem .7rem;display:flex;align-items:center;gap:.3rem}.cheats{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;padding:.6rem .8rem;border:1px dashed var(--line);border-radius:8px}
 pre.console{background:#0b0e11;color:#d1e7d1;padding:.7rem;border-radius:8px;white-space:pre-wrap}pre.live{height:22rem;overflow-y:auto;font-size:.82rem;margin:.4rem 0}pre.live .time{color:#7c8a96}
-.live-head{display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center}label.inline-check{display:inline-flex;gap:.3rem;align-items:center;font-weight:400;margin:0 0 0 auto}label.inline-check.left{margin:0}.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:1rem}figure.chart{margin:0}figure.chart figcaption{font-weight:700;margin-bottom:.3rem}
+.live-head{display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center}label.inline-check{display:inline-flex;gap:.3rem;align-items:center;font-weight:400;margin:0 0 0 auto}label.inline-check.left{margin:0}.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:1rem}figure.chart{margin:0}figure.chart figcaption{font-weight:700;margin-bottom:.3rem}
 .chart-box{position:relative}.chart svg{width:100%;height:auto;display:block;overflow:visible}.chart svg:focus{outline:2px solid var(--accent);outline-offset:2px}
 .chart .grid{stroke:var(--line);stroke-width:1}.chart .ylab{fill:var(--muted);font-size:11px;text-anchor:end;dominant-baseline:middle}.chart .xlab{fill:var(--muted);font-size:11px}
 .chart .line{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.chart .cross{stroke:var(--muted);stroke-width:1}.chart .dot{fill:var(--accent);stroke:var(--card);stroke-width:2}
@@ -624,13 +624,69 @@ function Get-GsmPhoneAccessHtml {
 function ConvertTo-GsmGuideHtml {
     <#
     .SYNOPSIS
-        A guide from docs/ (Markdown) as HTML for a help page: links to other sites open in a new
-        tab, and the title (first heading) is returned apart.
+        A guide from docs/ (Markdown) as HTML for a help page: {placeholders} filled in with
+        -Values (the server's own port, address, ...), links to other sites open in a new tab,
+        table cells get their column name (shown on phones), and the title (first heading) is returned apart.
+    .EXAMPLE
+        ConvertTo-GsmGuideHtml -Path docs/minecraft-internet.md -Values @{ poort = '25565' }
     #>
-    param([Parameter(Mandatory)][string]$Path)
-    $html = (ConvertFrom-Markdown -Path $Path).Html -replace '<a href="(https?://[^"]+)"', '<a href="$1" target="_blank" rel="noopener"'
+    param([Parameter(Mandatory)][string]$Path, [hashtable]$Values = @{})
+    $md = Get-Content -Path $Path -Raw -Encoding utf8
+    foreach ($k in $Values.Keys) { $md = $md.Replace("{$k}", "$($Values[$k])") }
+    $html = (ConvertFrom-Markdown -InputObject $md).Html -replace '<a href="(https?://[^"]+)"', '<a href="$1" target="_blank" rel="noopener"'
+    # On a phone the table rows are stacked: each cell gets its column name (shown before it via CSS).
+    $html = [regex]::Replace($html, '(?s)<table>.*?</table>', {
+        param($m)
+        $heads = @([regex]::Matches($m.Value, '(?s)<th[^>]*>(.*?)</th>') | ForEach-Object { ($_.Groups[1].Value -replace '<[^>]+>', '').Trim() })
+        $n = @{ i = 0 }
+        [regex]::Replace($m.Value, '<td([^>]*)>', {
+            param($c)
+            $h = if ($heads.Count) { $heads[$n.i % $heads.Count] } else { '' }
+            $n.i++
+            if ($h) { '<td' + $c.Groups[1].Value + ' data-label="' + $h + '">' } else { $c.Value }
+        }.GetNewClosure())
+    })
     $title = if ($html -match '<h1[^>]*>(.*?)</h1>') { [System.Net.WebUtility]::HtmlDecode($Matches[1]) } else { 'Uitleg' }
     [pscustomobject]@{ Title = $title; Html = ($html -replace '(?s)<h1[^>]*>.*?</h1>', '') }
+}
+
+function Get-GsmGuideValue {
+    <#
+    .SYNOPSIS
+        The values a guide fills in: server name and page, this computer's address, the game's
+        ports and protocol. Without a server: the game's default ports and an example address.
+    .PARAMETER Ports
+        The server's ports as Get-GameServer shows them ("udp/27015, udp/27016"); else the profile's.
+    .EXAMPLE
+        Get-GsmGuideValue -GameProfile (Get-GameProfile -Id unturned) -Name vrienden -Ports 'udp/27015, udp/27016' -Address 192.168.0.10
+    #>
+    param([Parameter(Mandatory)]$GameProfile, [string]$Name, [string]$Ports, [string]$Address)
+    $list = @()
+    if ($Ports) {
+        foreach ($p in ($Ports -split ',\s*')) { if ($p -match '^(tcp|udp)/(\d+)$') { $list += [pscustomobject]@{ Protocol = $Matches[1]; Port = [int]$Matches[2] } } }
+    }
+    if (-not $list) {
+        $first = $null
+        foreach ($p in @($GameProfile.Ports)) {
+            $port = Get-GsmWebProperty $p 'DefaultHostPort'
+            if (-not $port -and $first) { $port = $first + [int](Get-GsmWebProperty $p 'Offset') }
+            if (-not $first) { $first = $port }
+            $list += [pscustomobject]@{ Protocol = $p.Protocol; Port = [int]$port }
+        }
+    }
+    $ip = if ($Address) { $Address } else { '192.168.1.50' }
+    $poort = $list[0].Port
+    $poort2 = if ($list.Count -gt 1) { $list[1].Port } else { $poort }
+    @{
+        server      = $(if ($Name) { $Name } else { 'jouw server' })
+        serverpagina = $(if ($Name) { "/servers/$([uri]::EscapeDataString($Name))" } else { '/' })
+        ip          = $ip
+        adres       = "$($ip):$poort"
+        poort       = "$poort"
+        poort2      = "$poort2"
+        poortbereik = $(if ($poort2 -eq $poort + 1) { "$poort-$poort2" } else { "$poort" })
+        protocol    = "$($list[0].Protocol)".ToUpper()
+    }
 }
 
 function Get-GsmNiceMax {

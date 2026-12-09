@@ -158,8 +158,8 @@ Describe 'Internet guide in a profile' {
         }
         ($problems.Count -eq 0) | Should -Be $Ok
     }
-    It 'the Minecraft profile points to a guide that exists' {
-        $guide = (Get-GameProfile -Id minecraft-java).InternetGuide
+    It 'the <_> profile points to a guide that exists' -TestCases @('minecraft-java', 'unturned') {
+        $guide = (Get-GameProfile -Id $_).InternetGuide
         Join-Path $PSScriptRoot '..' 'docs' $guide | Should -Exist
     }
 }

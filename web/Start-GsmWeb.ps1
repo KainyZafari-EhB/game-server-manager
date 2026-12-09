@@ -1,4 +1,4 @@
-#Requires -Version 7.4
+﻿#Requires -Version 7.4
 #Requires -Modules Pode
 <#
 .SYNOPSIS
@@ -292,13 +292,15 @@ form.addEventListener('input', update); form.addEventListener('change', update);
             $rows += "<tr><th>Wachtwoord</th><td>$(if ($join.PasswordRequired) { 'ja' } else { 'nee' })</td></tr>"
             $gp = Get-GameProfile -Id $s.Game
             if ($gp.PSObject.Properties['InternetGuide'] -and $gp.InternetGuide) {
-                $rows += "<tr><th>Via internet</th><td>Vrienden buiten je netwerk kunnen meedoen via Tailscale, port forwarding of een tunnel. <a href=`"/help/internet/$(E $s.Game)`">Zo doe je dat</a></td></tr>"
+                $rows += "<tr><th>Via internet</th><td>Vrienden die niet op jouw wifi zitten? <a href=`"/servers/$n/online`"><b>Stap-voor-stap uitleg</b></a> <span class=`"hint`">(met de gegevens van deze server ingevuld)</span></td></tr>"
             }
             if ($gp.LoginTokenFile) {
                 $state = if ($join.LoginTokenValid -eq $false) { '<span class="badge bad">Ongeldig</span>' } elseif ($join.LoginTokenSet) { '<span class="badge ok">Ingesteld</span>' } else { '<span class="badge warn">Niet ingesteld</span>' }
                 $rows += "<tr><th>Steam login token</th><td>$state</td></tr>"
             }
-            $notes = ($join.Notes | ForEach-Object {
+            # The step-by-step guide replaces the module's short (technical) internet hint.
+            $hasGuide = $gp.PSObject.Properties['InternetGuide'] -and $gp.InternetGuide
+            $notes = ($join.Notes | Where-Object { -not ($hasGuide -and $_ -like 'Over het internet:*') } | ForEach-Object {
                 $cls = if ($_ -match 'ongeldig') { 'flash error' } elseif ($_ -match '^Geen Steam login') { 'flash warn' } else { 'hint' }
                 # The module points to the repo guide; in the browser, link to the help page instead.
                 $text = (E $_) -replace 'Zie docs/unturned-gslt\.md\.?', '<a href="/help/gslt">Zo maak je een token.</a>'
@@ -610,9 +612,31 @@ $(Get-GsmMoveHtml -Name $name -OtherHosts $otherHosts)
         if (-not $file -or $file -cnotmatch '^[a-z0-9][a-z0-9-]*\.md$' -or -not (Test-Path (Join-Path $docs $file))) {
             Set-PodeResponseStatus -Code 404; return
         }
-        # Links to other sites open in a new tab, so the server page stays open.
-        $guide = ConvertTo-GsmGuideHtml -Path (Join-Path $docs $file)
-        Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title $guide.Title -Body "<section class=`"guide`">$($guide.Html)</section>")
+        # General version: example values; each server of this game links to its own version.
+        $guide = ConvertTo-GsmGuideHtml -Path (Join-Path $docs $file) -Values (Get-GsmGuideValue -GameProfile $gp)
+        $own = @(try { Get-GameServer | Where-Object Game -eq $gp.Id } catch { @() }) | ForEach-Object {
+            "<a href=`"/servers/$([uri]::EscapeDataString($_.Name))/online`">$(E $_.Name)</a>"
+        }
+        $note = if ($own) { "<div class=`"guide-own`">Dit is de algemene uitleg met voorbeeldwaarden. Met de gegevens van jouw server ingevuld: $($own -join ', ').</div>" } else { '' }
+        Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title $guide.Title -Body "$note<section class=`"guide`">$($guide.Html)</section>")
+    }
+
+    # The internet guide of one server, with its own ports and this computer's address filled in.
+    Add-PodeRoute -Method Get -Path '/servers/:name/online' -Authentication Login -ArgumentList $docsPath -ScriptBlock {
+        param($docs)
+        Initialize-GsmWebRequest
+        $name = $WebEvent.Parameters['name']
+        $s = try { Get-GameServer -Name $name } catch { $null }
+        if (-not $s) { Set-PodeResponseStatus -Code 404; return }
+        $gp = Get-GameProfile -Id $s.Game
+        $file = if ($gp.PSObject.Properties['InternetGuide']) { $gp.InternetGuide }
+        if (-not $file -or $file -cnotmatch '^[a-z0-9][a-z0-9-]*\.md$' -or -not (Test-Path (Join-Path $docs $file))) { Set-PodeResponseStatus -Code 404; return }
+        $join = try { Get-GameServerJoinInfo -Name $name } catch { $null }
+        $ip = if ($join -and @($join.Addresses).Count) { "$(@($join.Addresses)[0])" -replace ':\d+$', '' } else { $null }
+        $guide = ConvertTo-GsmGuideHtml -Path (Join-Path $docs $file) -Values (Get-GsmGuideValue -GameProfile $gp -Name $name -Ports "$($s.Ports)" -Address $ip)
+        $n = [uri]::EscapeDataString($name)
+        $note = "<div class=`"guide-own`">De gegevens van server <b>$(E $name)</b> zijn al ingevuld. <a href=`"/servers/$n#join`">Terug naar de server</a></div>"
+        Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title $guide.Title -Body "$note<section class=`"guide`">$($guide.Html)</section>")
     }
 
     # How to use the web interface on a phone: the live address on top, then docs/gsm-verbinden.md.

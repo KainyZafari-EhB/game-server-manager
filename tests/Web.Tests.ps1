@@ -429,6 +429,39 @@ Describe 'Phone guide' {
     }
 }
 
+Describe 'Internet guides with the server''s own values' {
+    It 'fills in the ports and address of a server, with both Unturned ports as a range' {
+        $gp = InModuleScope GameServerManager { Get-GameProfile -Id unturned }
+        $v = Get-GsmGuideValue -GameProfile $gp -Name 'mijn srv' -Ports 'udp/28015, udp/28016' -Address '192.168.0.10'
+        $v.poort | Should -Be '28015'
+        $v.poort2 | Should -Be '28016'
+        $v.poortbereik | Should -Be '28015-28016'
+        $v.protocol | Should -Be 'UDP'
+        $v.adres | Should -Be '192.168.0.10:28015'
+        $v.serverpagina | Should -Be '/servers/mijn%20srv'
+    }
+    It 'uses the game''s default ports and an example address without a server' {
+        $gp = InModuleScope GameServerManager { Get-GameProfile -Id minecraft-java }
+        $v = Get-GsmGuideValue -GameProfile $gp
+        $v.poort | Should -Be '25565'
+        $v.protocol | Should -Be 'TCP'
+        $v.poortbereik | Should -Be '25565'
+        $v.ip | Should -Match '^192\.168\.'
+    }
+    It 'leaves no placeholder in either guide' -TestCases @(@{ Game = 'minecraft-java'; File = 'minecraft-internet.md' }, @{ Game = 'unturned'; File = 'unturned-internet.md' }) {
+        param($Game, $File)
+        $gp = InModuleScope GameServerManager -Parameters @{ G = $Game } { param($G) Get-GameProfile -Id $G }
+        $g = ConvertTo-GsmGuideHtml -Path (Join-Path $PSScriptRoot '..' 'docs' $File) -Values (Get-GsmGuideValue -GameProfile $gp -Name 'x')
+        $g.Html | Should -Not -Match '\{[a-z0-9]+\}'
+    }
+    It 'gives each table cell its column name, so stacked rows on a phone stay readable' {
+        $gp = InModuleScope GameServerManager { Get-GameProfile -Id minecraft-java }
+        $g = ConvertTo-GsmGuideHtml -Path (Join-Path $PSScriptRoot '..' 'docs' 'minecraft-internet.md') -Values (Get-GsmGuideValue -GameProfile $gp)
+        $g.Html | Should -BeLike '*<td data-label="Moeilijkheid">Makkelijk</td>*'
+        $g.Html | Should -BeLike '*<td data-label="Wat je invult"><code>25565</code></td>*'
+    }
+}
+
 Describe 'Minecraft action buttons' {
     BeforeAll {
         $script:mcActs = InModuleScope GameServerManager {

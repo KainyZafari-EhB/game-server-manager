@@ -6,6 +6,8 @@
     # Shown in the web interface when choosing a game.
     Description  = 'Gratis zombie-overlevingsspel op Steam. Spelers hebben Unturned via Steam nodig.'
     JoinHint     = 'Spelers kiezen Play, dan Connect. Op hetzelfde netwerk vullen ze het adres en de poort hieronder in (op de pc van de server zelf: 127.0.0.1); via internet de Server Code (daarvoor is een Steam login token nodig).'
+    # Step-by-step guide for friends outside the home network: docs/<file>, also a help page.
+    InternetGuide = 'unturned-internet.md'
     Image        = 'ich777/steamcmd:unturned'
     DataPath     = '/serverdata/serverfiles'
     Interactive  = $false

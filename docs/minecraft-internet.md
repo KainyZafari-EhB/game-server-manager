@@ -1,75 +1,116 @@
 # Minecraft: vrienden laten meedoen via internet
 
-Minecraft heeft geen Server Code zoals Unturned. Spelers verbinden altijd met een **adres en poort**
-(*Multiplayer → Direct Connect*). Op hetzelfde netwerk is dat het adres op de pagina van de server.
-Voor vrienden die ergens anders zitten, kies je **een** van de drie manieren hieronder.
+<!-- Woorden tussen accolades, zoals {poort}, vult de webinterface in met de gegevens van jouw
+server (open deze uitleg vanaf de pagina van de server, sectie Verbinden). -->
 
-| Manier | Wat jij doet | Wat je vrienden doen | Goed voor |
-|---|---|---|---|
-| **1. Tailscale** | Tailscale installeren, je pc delen | Tailscale installeren | Een vaste groep vrienden; het veiligst |
-| **2. Port forwarding** | Eén regel in je router | Niets | Als je router dat toelaat (geen CGNAT) |
-| **3. Tunnel (playit.gg)** | Een programma laten draaien | Niets | Als port forwarding niet lukt |
+Vrienden op **jouw wifi** kunnen meteen meedoen met het adres `{adres}`.
+Voor vrienden die **ergens anders** zitten, kies je één van de manieren hieronder.
 
-**Zet altijd de whitelist aan** (op de pagina van de server, *Wie mag erop?*) en voeg de
-Minecraft-namen van je vrienden toe. Bij manier 2 en 3 kan anders iedereen die het adres vindt erop.
+**Weet je het niet? Neem manier 1.** Die werkt bijna altijd en je vrienden moeten niets installeren.
 
-## 1. Tailscale (aanbevolen voor een vriendengroep)
+| | Moeilijkheid | Wat je vrienden moeten doen |
+|---|---|---|
+| **1. playit.gg** | Makkelijk | Niets, alleen een adres invullen |
+| **2. Port forwarding** | Gemiddeld, je moet in je router | Niets, alleen een adres invullen |
+| **3. Tailscale** | Makkelijk, maar voor iedereen | Zelf ook Tailscale installeren |
 
-Tailscale maakt een privénetwerk tussen jouw pc en die van je vrienden, over internet. Er staat
-niets open naar de rest van het internet, en je hoeft niets in je router te veranderen.
+## Eerst: bepaal wie erop mag
+
+Zet de **whitelist** aan, anders kan iedereen die het adres vindt op je server.
+
+1. Start de server, open zijn pagina en ga naar **Wie mag erop?** ([naar die sectie]({serverpagina}#whitelist)).
+2. Klik op **Whitelist aanzetten**.
+3. Typ de Minecraft-naam van elke vriend en klik op **Toevoegen**. Vergeet jezelf niet.
+
+## Manier 1: playit.gg (aanbevolen)
+
+playit.gg is een gratis dienst die je server een adres op internet geeft. Je hoeft niets aan je
+router te veranderen.
+
+1. Ga naar [playit.gg](https://playit.gg) en klik op **Sign up**. Maak een account.
+2. Klik op **Download** en kies jouw systeem (Windows of Linux). Installeer het programma op
+   **deze computer**, waar de server draait, en start het.
+3. Het programma toont een link. Open die, meld je aan en bevestig dat deze computer bij jouw
+   account hoort.
+4. Klik op de website van playit.gg op **Add Tunnel** (of *Create Tunnel*) en vul dit in:
+
+   | Veld | Wat je invult |
+   |---|---|
+   | Tunnel type | **Minecraft Java** |
+   | Local address | `127.0.0.1` |
+   | Local port | `{poort}` |
+
+5. Klik op **Add** (of *Create*). Je krijgt een adres, zoiets als `woord-woord.joinmc.link`.
+   **Dat adres geef je aan je vrienden.**
+
+Het programma van playit.gg moet blijven draaien zolang er gespeeld wordt.
+
+## Manier 2: port forwarding
+
+Je laat je router het verkeer voor Minecraft doorsturen naar deze computer. Er draait geen extra
+programma, maar je moet één instelling in je router maken.
+
+### Stap 1: open je router
+
+1. Typ in je browser `192.168.0.1` of `192.168.1.1`.
+2. Meld je aan. Het wachtwoord staat vaak op een sticker onder of achter de router.
+3. Zoek in het menu naar **Port forwarding**. Het kan ook *Poorten*, *NAT*, *Virtual server* of
+   *Applicaties* heten, soms onder *Geavanceerd*.
+
+### Stap 2: maak de regel
+
+Maak een nieuwe regel en vul precies dit in:
+
+| Veld | Wat je invult |
+|---|---|
+| Naam | `Minecraft` |
+| Protocol | **{protocol}** |
+| Externe poort (of *publieke poort*) | `{poort}` |
+| Interne poort (of *lokale poort*) | `{poort}` |
+| IP-adres (of *apparaat*) | `{ip}` |
+
+Bewaar de regel.
+
+**Tip:** zoek in de router ook naar *DHCP-reservering* of *vast IP-adres* en kies deze computer
+(`{ip}`). Anders kan je computer later een ander adres krijgen, en werkt de regel niet meer.
+
+### Stap 3: geef je adres aan je vrienden
+
+1. Ga naar [whatismyip.com](https://www.whatismyip.com). Het getal bij *My Public IPv4* is je
+   **publieke adres**, bijvoorbeeld `81.82.83.84`.
+2. Je vrienden verbinden met dat adres, een dubbele punt en de poort: `81.82.83.84:{poort}`.
+
+Vanop je eigen computer lukt verbinden met je publieke adres vaak niet, ook als alles goed staat.
+Laat het dus testen door een vriend, of met je gsm via 4G/5G (wifi uit).
+
+**Werkt het niet?** Sommige providers delen één internetadres met meerdere klanten (dat heet
+*CGNAT*). Dan werkt port forwarding niet, wat je ook instelt. Gebruik dan manier 1.
+
+## Manier 3: Tailscale
+
+Tailscale maakt een privénetwerk tussen jou en je vrienden. Niets staat open naar de rest van het
+internet, maar **iedereen** moet Tailscale installeren. Handig voor een vaste groep vrienden.
 
 1. Maak een gratis account op [tailscale.com](https://tailscale.com) en installeer Tailscale op
-   de pc waarop de server draait.
-2. Je pc krijgt een Tailscale-adres dat begint met `100.` (zie het Tailscale-icoon of `tailscale ip -4`).
-3. Deel je pc met je vrienden: in de Tailscale-beheerpagina, bij *Machines*, kies je bij je pc
-   **Share** en stuur je de uitnodiging. Zij installeren Tailscale ook en aanvaarden die.
-4. Vrienden verbinden in Minecraft met `<jouw Tailscale-adres>:<poort>`, bijvoorbeeld `100.101.102.103:25565`.
-   De poort staat op de pagina van de server onder *Verbinden*.
+   deze computer.
+2. Klik op het Tailscale-icoon: je computer heeft een adres dat met `100.` begint.
+3. Ga naar de beheerpagina van Tailscale, kies bij **Machines** deze computer, klik op **Share**
+   en stuur de uitnodiging naar je vrienden.
+4. Je vrienden installeren Tailscale, aanvaarden de uitnodiging en verbinden met
+   `<jouw 100-adres>:{poort}`.
 
-## 2. Port forwarding
+## Zo verbinden je vrienden
 
-Je router stuurt verkeer op de poort van de server door naar je pc. Vrienden verbinden dan met je
-**publieke IP-adres**.
+1. Open Minecraft (Java Edition) en kies **Multiplayer**.
+2. Klik op **Add Server**.
+3. Vul bij *Server Address* het adres in dat je hen gaf en klik op **Done**.
+4. Klik op de server en dan op **Join Server**.
 
-1. **Kijk eerst of het kan.** Open de beheerpagina van je router (meestal `192.168.0.1` of
-   `192.168.1.1`) en zoek het WAN- of internet-IP. Vergelijk het met wat
-   [whatismyip.com](https://www.whatismyip.com) toont.
-   - Zelfde adres: port forwarding kan.
-   - Ander adres, of het WAN-IP begint met `100.64` tot `100.127`: je provider gebruikt **CGNAT**
-     en port forwarding werkt niet. Kies manier 1 of 3.
-2. **Zoek het lokale IP van je pc**: Windows `ipconfig` (IPv4-adres), Linux `ip -4 addr`.
-   Geef je pc in de router liefst een vast lokaal adres (DHCP-reservering), anders kan het veranderen.
-3. **Maak de regel** in de router (heet vaak *Port forwarding*, *NAT* of *Virtual server*):
-   protocol **TCP**, externe en interne poort **25565** (of de poort van jouw server),
-   doel: het lokale IP van je pc.
-4. Vrienden verbinden met `<publiek IP>:<poort>`. Een thuis-IP kan af en toe veranderen: werkt het
-   plots niet meer, kijk dan opnieuw op whatismyip.com.
+## Lukt het niet?
 
-Een firewall op je pc kan de poort nog tegenhouden. Toont Windows een firewallmelding voor Docker,
-kies dan **Toestaan** (ook voor openbare netwerken als je dat wilt). Op Linux zet Docker zijn poorten
-zelf open, ook als `ufw` aan staat.
-
-Testen kan het best vanaf een ander netwerk, bv. een gsm via 4G/5G met een
-[poortcontrole](https://www.yougetsignal.com/tools/open-ports/). Veel routers laten verbinden met je
-eigen publieke IP van binnen je eigen netwerk niet toe, dus vanop je eigen pc lijkt het dan stuk.
-
-## 3. Tunnel via playit.gg
-
-Een tunnel geeft je server een openbaar adres, zonder iets aan je router te veranderen. Dat werkt ook
-met CGNAT. Het verkeer loopt wel via de servers van playit.gg (een externe dienst).
-
-1. Maak een account op [playit.gg](https://playit.gg), download het programma (*agent*) en start het
-   op de pc waarop de server draait. Koppel het aan je account zoals het programma aangeeft.
-2. Maak een tunnel van het type **Minecraft Java**, met als lokaal adres `127.0.0.1` en de poort van
-   je server (standaard `25565`).
-3. Je krijgt een adres. Dat geef je aan je vrienden; zij vullen het in bij *Direct Connect*.
-4. Het programma moet blijven draaien zolang er gespeeld wordt.
-
-## Problemen
-
-| Wat je vrienden zien | Wat je controleert |
+| Wat je vrienden zien | Wat je doet |
 |---|---|
-| *Connection timed out* | De server draait niet, of de poort komt niet door (router, firewall, CGNAT) |
+| *Connection timed out* | Kijk of de server draait. Bij manier 2: kijk de regel in je router na. Bij manier 1: draait het programma van playit.gg? |
 | *You are not white-listed on this server!* | De whitelist werkt: voeg hun Minecraft-naam toe |
-| *Failed to verify username* | Ze spelen met een account dat niet bij Microsoft/Mojang is aangemeld. Dat laat de server bewust niet toe |
-| *Outdated client* of *Outdated server* | De Minecraft-versie van de speler verschilt van die van de server |
+| *Failed to verify username* | Ze moeten Minecraft spelen met een echt Microsoft-account |
+| *Outdated client* of *Outdated server* | Hun Minecraft-versie verschilt van de server. Werk de server bij of laat hen hun spel bijwerken |
