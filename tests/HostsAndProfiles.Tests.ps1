@@ -109,3 +109,21 @@ Describe 'Built-in profiles' {
         $loaded.Count | Should -Be $files.Count
     }
 }
+
+Describe 'Factorio profile' {
+    It 'is shipped, valid, and uses one UDP port and RCON through docker exec' {
+        $p = Get-GameProfile -Id factorio
+        $p.Ports.Count | Should -Be 1
+        $p.Ports[0].Protocol | Should -Be 'udp'
+        $p.Console.Command | Should -Be @('rcon')
+        InModuleScope GameServerManager { Test-GsmGameProfile -GameProfile (Import-PowerShellDataFile (Get-GameProfile -Id factorio).Source) } | Should -BeNullOrEmpty
+    }
+    It 'has no Lua (/c) commands among its buttons: those turn achievements off for good' {
+        (Get-GameProfile -Id factorio).Actions.Template | Where-Object { $_ -like '/c *' } | Should -BeNullOrEmpty
+    }
+    It 'refuses a password without pointing to a whitelist it does not have' {
+        Add-GsmHost -Name 'pc-fac' -Address '10.0.0.9' -ErrorAction SilentlyContinue | Out-Null
+        { New-GameServer -Name 'fac' -Game factorio -HostName 'pc-fac' -Password (ConvertTo-SecureString 'x' -AsPlainText -Force) } |
+            Should -Throw 'Game ''factorio'' ondersteunt geen serverwachtwoord.'
+    }
+}

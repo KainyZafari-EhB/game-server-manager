@@ -49,7 +49,8 @@
             throw "Ongeldig wachtwoord: gebruik 1-64 tekens zonder spaties of aanhalingstekens."
         }
         if (-not $hasPasswordFile -and -not $hasPasswordEnv) {
-            throw "Game '$Game' ondersteunt geen serverwachtwoord. Gebruik de whitelist: Add-GameServerWhitelist -Name $Name -Player <speler>."
+            $alt = if ($gameProfile.PSObject.Properties['Whitelist']) { " Gebruik de whitelist: Add-GameServerWhitelist -Name $Name -Player <speler>." } else { '' }
+            throw "Game '$Game' ondersteunt geen serverwachtwoord.$alt"
         }
     }
     $plainToken = $null

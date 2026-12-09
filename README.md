@@ -16,7 +16,7 @@ hieronder staat waar elk onderdeel zit en hoe je het test.
 3. **Tests draaien** in de map van de repository:
    ```powershell
    ./Invoke-Tests.ps1                # unit tests, ± 1 minuut, Docker niet nodig
-   ./Invoke-Tests.ps1 -Integration   # ook met echte Docker (downloadt Minecraft en Unturned, ± 15 minuten)
+   ./Invoke-Tests.ps1 -Integration   # ook met echte Docker (downloadt Minecraft, Unturned en Factorio, ± 15 minuten)
    ```
 4. **Webinterface starten**:
    ```powershell
@@ -48,7 +48,7 @@ met de oplossing: `./web/Start-GsmWeb.ps1 -Port 8766`.
 | Webinterface met login | `web/` (Pode, PBKDF2-wachtwoorden, CSRF, audit-gebruiker) |
 | Logging: niveaus, JSON-regels, per host met rotatie, audit trail | `Private/Logging.ps1`, `Public/Logging.ps1` |
 | Dagelijks HTML-rapport per host | `Public/Report.ps1`, `Private/Report.ps1` |
-| Game-profielen als data | `Profiles/minecraft-java.psd1`, `Profiles/unturned.psd1`, gecontroleerd door `Test-GsmGameProfile` |
+| Game-profielen als data | `Profiles/minecraft-java.psd1`, `Profiles/unturned.psd1`, `Profiles/factorio.psd1`, gecontroleerd door `Test-GsmGameProfile` |
 | Unit tests met Pester | `tests/` (elke functie heeft een eigen test: `tests/Coverage.Tests.ps1` bewaakt dat) |
 
 Extra's uit het voorstel:
@@ -64,7 +64,7 @@ Extra's uit het voorstel:
 | Updates met rollback | Gedaan: `Update-GameServer` en de knop *Bijwerken* (sectie *Versie*). Back-up vooraf, nieuwe image, wachten op de klaar-regel; werkt de nieuwe versie niet, dan komen de vorige image en de wereld van voor de update terug (getest met een kapotte versie die de wereld wist en crasht) |
 | Back-ups naar een andere host | Gedaan: `Set-GameServerBackup -CopyToHost`, `Copy-GameServerBackup`, `Restore-GameServer -FromHost` en in de web-UI *Kopie op een andere computer*. Het bestand gaat in stukken via de beheercomputer (de hosts hoeven elkaar niet te bereiken) en wordt bij aankomst met SHA-256 gecontroleerd; een beschadigde kopie wordt weggegooid. Getest met de gesimuleerde tweede host over SSH |
 | Servers verplaatsen | Gedaan: `Move-GameServer -DestinationHost` en in de web-UI *Naar een andere computer verplaatsen*. Eerst controles op de nieuwe host (RAM/CPU/schijf, poorten: dezelfde nummers als ze vrij zijn, geen bestaande wereld), dan stoppen, back-up, kopie, container en wereld op de nieuwe host, starten en wachten tot hij klaar is; pas daarna wordt de oude host opgeruimd. Lukt het niet, dan blijft de server op de oude host. Getest heen en terug met de tweede host over SSH |
-| Extra games | Niet gedaan |
+| Extra games | Gedaan: Factorio (`Profiles/factorio.psd1`), alleen als data, zonder codewijziging: UDP-poort, klaar-regel, console via `rcon` in de container, knoppen (wie is online, bericht, opslaan, kick/ban, beheerder) en back-ups van kaart, instellingen en mods. Getest op echte Docker: installeren, klaar, console, knoppen, back-up/herstel, netjes opslaan bij stoppen. Geen joinwachtwoord (Factorio bewaart dat in JSON) |
 
 ## Vereisten
 
