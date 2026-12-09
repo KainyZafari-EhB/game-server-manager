@@ -137,6 +137,23 @@ Describe 'Web interface over HTTP' -Tag 'Integration' -Skip:(-not $canRun) {
             $r = Send-Form "/servers/$name/console" @{ command = 'list' }
             $r.Content | Should -BeLike '*<pre class="console">&gt; list*players online*'
         }
+        It 'shows the live output of the server, and then only newer lines' {
+            $p = (Get-Page "/servers/$name").Content
+            $p | Should -BeLike "*id=`"liveOutput`" data-src=`"/servers/$name/output`"*"
+            $out = Invoke-RestMethod "$base/servers/$name/output" -WebSession $session
+            $out.lines.text -join "`n" | Should -Match 'Done \(\d'
+            $out.after | Should -Not -BeNullOrEmpty
+            Send-GameServerCommand -Name $name -Command 'say live-test' | Out-Null
+            Start-Sleep -Seconds 1
+            $next = Invoke-RestMethod "$base/servers/$name/output?after=$([uri]::EscapeDataString($out.after))" -WebSession $session
+            $next.lines.text -join "`n" | Should -BeLike '*live-test*'
+            $next.lines.text -join "`n" | Should -Not -Match 'Done \(\d'
+        }
+        It 'answers with an error for an invalid stamp, not with a page' {
+            $r = Invoke-WebRequest "$base/servers/$name/output?after=gisteren" -WebSession $session -SkipHttpErrorCheck
+            $r.StatusCode | Should -Be 400
+            ($r.Content | ConvertFrom-Json).error | Should -BeLike '*Ongeldige tijd*'
+        }
         It 'puts a player on the whitelist and turns it on' {
             (Get-Flash (Send-Form "/servers/$name/whitelist" @{ op = 'add'; player = 'Notch' }).Content).Kind | Should -Be 'info'
             (Get-Flash (Send-Form "/servers/$name/whitelist" @{ op = 'on' }).Content).Kind | Should -Be 'info'

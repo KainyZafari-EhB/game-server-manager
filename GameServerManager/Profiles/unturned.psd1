@@ -77,6 +77,8 @@
     Console      = @{ Method = 'Exec'; Command = @('sh', '-c', 'set -f; echo $0 >> /tmp/console.in'); WaitMilliseconds = 1500 }
     # Printed when a save is done (verified); a backup waits for it before copying the files.
     SaveConfirmPattern = '(Successfully saved the game)'
+    # Left out of the live output: thousands of lines about shaders while the map loads.
+    OutputSkipPattern = 'Shader|subshaders'
     Commands     = @{
         Save = 'save'
         Say  = 'say {0}'

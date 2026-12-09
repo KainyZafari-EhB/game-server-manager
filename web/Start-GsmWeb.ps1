@@ -364,7 +364,8 @@ $actionsHtml
 <section><h2>Back-ups</h2>
 <p class="hint">Een back-up is een kopie van de wereld. Ging er iets mis (iets kapot, verkeerd veranderd)? Klik dan bij een back-up op <b>Herstellen</b> om terug te gaan naar dat moment. Er wordt automatisch een back-up gemaakt; met de knop <b>Back-up</b> bovenaan maak je er zelf een.</p>
 <table class="cards"><thead><tr><th>Gemaakt</th><th>Soort</th><th>Grootte</th><th></th></tr></thead><tbody>$($brows -join '')</tbody></table></section>
-<details class="advanced"><summary>Console <span class="hint">(voor gevorderden: commando's naar de server sturen)</span></summary>
+<details class="advanced" id="console"><summary>Console <span class="hint">(voor gevorderden: live output van de server en commando's sturen)</span></summary>
+$(Get-GsmLiveOutputHtml -Name $name)
 <form method="post" action="/servers/$n/console">$(Get-GsmCsrfFieldHtml)<label for="command">Commando</label>
 <input id="command" name="command" placeholder="say Hallo iedereen" required> <button data-busy="Versturen...">Versturen</button>
 <div class="hint">Bijvoorbeeld <code>say Hallo iedereen</code> om een bericht in de chat te zetten. Het antwoord van de server verschijnt hierboven.</div></form></details>
@@ -422,7 +423,21 @@ $actionsHtml
             Add-PodeFlashMessage -Name 'console' -Message "> $cmd`n$answer"
         }
         catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message }
-        Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))"
+        Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))#console"
+    }
+
+    # Live output for the console (polled by the page every 2 seconds): only lines after ?after=<stamp>.
+    Add-PodeRoute -Method Get -Path '/servers/:name/output' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $params = @{ Name = $WebEvent.Parameters['name']; Tail = 200 }
+        if ($WebEvent.Query['after']) { $params.After = "$($WebEvent.Query['after'])" }
+        try {
+            $lines = @(Get-GameServerOutput @params)
+            Write-PodeJsonResponse -Value (ConvertTo-GsmOutputJson -Lines $lines -After $params.After)
+        }
+        catch {
+            Write-PodeJsonResponse -StatusCode 400 -Value @{ error = $_.Exception.Message }
+        }
     }
 
     Add-PodeRoute -Method Post -Path '/servers/:name/restore' -Authentication Login -ScriptBlock {

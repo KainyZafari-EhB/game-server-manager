@@ -55,7 +55,7 @@ Extra's uit het voorstel:
 
 | Extra | Status |
 |---|---|
-| Debugconsole in de webinterface (`kick`, `give`, ...) | Gedaan: console én knoppen per game (`Actions` in het profiel), item- en voertuiglijst uit de gamebestanden |
+| Debugconsole in de webinterface (`kick`, `give`, ...) | Gedaan: live output van de server (`Get-GameServerOutput`, in de browser elke 2 seconden bijgewerkt), console én knoppen per game (`Actions` in het profiel), item- en voertuiglijst uit de gamebestanden |
 | Centrale logs met filter | Gedaan: pagina *Logs* (alle hosts, filter op niveau, host, server en aantal dagen) |
 | Integratietests | Gedaan: Minecraft, Unturned, de webinterface over HTTP, en een tweede host via SSH |
 | Healthcheck via Steam-query (A2S) | Niet in de module; de Unturned-integratietest doet wel een A2S-query om het wachtwoord te controleren |
@@ -92,6 +92,8 @@ Console, back-ups en monitoring:
 
 ```powershell
 Send-GameServerCommand survival 'say Herstart over 5 minuten'   # Minecraft via rcon-cli
+Get-GameServerOutput survival -Tail 20        # wat de server op zijn console schrijft
+Get-GameServerOutput survival -Follow         # blijft nieuwe regels tonen (Ctrl+C stopt)
 Save-GameServer survival
 
 Backup-GameServer survival                    # wereld + config naar volume 'gsm-backups' op de host

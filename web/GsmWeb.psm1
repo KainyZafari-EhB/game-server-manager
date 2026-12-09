@@ -256,7 +256,8 @@ details.danger-zone summary{color:var(--bad)}.summary{font-weight:600}button.big
 .action-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.75rem}.action-card{border:1px solid var(--line);border-radius:10px;padding:.7rem .8rem;background:var(--bg)}
 .action-card fieldset{border:0;padding:0;margin:0;min-width:0}.action-card label{font-size:.85rem;margin:.4rem 0 .15rem}.action-card input,.action-card select{background:var(--card);max-width:none}.action-card button{margin-top:.6rem}
 .action-title{font-weight:700}fieldset:disabled{opacity:.55}details.action-group{margin:.9rem 0}details.action-group>summary{cursor:pointer;font-weight:700;margin-bottom:.5rem}ul.players{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:.4rem}ul.players li{border:1px solid var(--line);border-radius:999px;padding:.15rem .3rem .15rem .7rem;display:flex;align-items:center;gap:.3rem}.cheats{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;padding:.6rem .8rem;border:1px dashed var(--line);border-radius:8px}
-pre.console{background:#0b0e11;color:#d1e7d1;padding:.7rem;border-radius:8px;white-space:pre-wrap}.hint{color:var(--muted);font-size:.85rem}
+pre.console{background:#0b0e11;color:#d1e7d1;padding:.7rem;border-radius:8px;white-space:pre-wrap}pre.live{height:22rem;overflow-y:auto;font-size:.82rem;margin:.4rem 0}pre.live .time{color:#7c8a96}
+.live-head{display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center}label.inline-check{display:inline-flex;gap:.3rem;align-items:center;font-weight:400;margin:0 0 0 auto}.hint{color:var(--muted);font-size:.85rem}
 </style></head><body>$nav<main><h1>$(E $Title)</h1>$flash$Body</main>
 <script>
 // Disable the button while an action runs (no double clicks) and show what is happening.
@@ -318,6 +319,64 @@ $list
 <form method="post" action="/servers/$n/whitelist">$csrf<label for="wl-player">Speler toevoegen</label>
 <input id="wl-player" name="player" placeholder="Minecraft-naam" pattern="[A-Za-z0-9_]{3,16}" maxlength="16" required title="3 tot 16 letters, cijfers of _"$disabled>
 <button name="op" value="add"$disabled data-busy="Toevoegen...">Toevoegen</button></form></section>
+"@
+}
+
+function ConvertTo-GsmOutputJson {
+    <#
+    .SYNOPSIS
+        The answer of /servers/<name>/output: the new lines and the stamp to ask from next time.
+    #>
+    param([object[]]$Lines = @(), [string]$After)
+    $next = if ($Lines.Count) { $Lines[-1].Stamp } else { $After }
+    @{
+        lines = @($Lines | ForEach-Object { @{ time = $_.Time.ToString('HH:mm:ss'); text = $_.Text } })
+        after = "$next"
+    }
+}
+
+function Get-GsmLiveOutputHtml {
+    <#
+    .SYNOPSIS
+        The live output box of the console. While the console is open, the page asks every
+        2 seconds for new lines and adds them; it scrolls along unless you scrolled up.
+    #>
+    param([Parameter(Mandatory)][string]$Name)
+    $n = [uri]::EscapeDataString($Name)
+    @"
+<div class="live-head"><b>Live output</b> <span class="hint" id="liveState">wordt geladen zodra de console open is</span>
+<label class="inline-check"><input type="checkbox" id="livePause"> Pauzeren</label></div>
+<pre class="console live" id="liveOutput" data-src="/servers/$n/output" aria-live="polite"></pre>
+<script>
+(function () {
+  const box = document.getElementById('liveOutput'), state = document.getElementById('liveState');
+  const pause = document.getElementById('livePause'), panel = document.getElementById('console');
+  let after = '', busy = false, max = 500;
+  if (location.hash === '#console') panel.open = true;
+  async function poll() {
+    if (busy || !panel.open || pause.checked || document.hidden) return;
+    busy = true;
+    try {
+      const r = await fetch(box.dataset.src + (after ? '?after=' + encodeURIComponent(after) : ''), { credentials: 'same-origin' });
+      const data = await r.json();
+      if (!r.ok) { state.textContent = data.error || 'Output niet beschikbaar'; return; }
+      const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+      for (const l of data.lines) {
+        const row = document.createElement('div');
+        const t = document.createElement('span'); t.className = 'time'; t.textContent = l.time + ' ';
+        row.append(t, document.createTextNode(l.text)); box.append(row);
+      }
+      while (box.childElementCount > max) box.firstElementChild.remove();
+      after = data.after;
+      state.textContent = 'bijgewerkt om ' + new Date().toLocaleTimeString();
+      if (atEnd) box.scrollTop = box.scrollHeight;
+    } catch (e) { state.textContent = 'Geen verbinding, opnieuw proberen...'; }
+    finally { busy = false; }
+  }
+  panel.addEventListener('toggle', poll);
+  setInterval(poll, 2000);
+})();
+</script>
 "@
 }
 

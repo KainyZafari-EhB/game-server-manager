@@ -242,3 +242,25 @@ Describe 'Whitelist section' {
         $html | Should -BeLike '*&lt;b&gt;x*'
     }
 }
+
+Describe 'Live output' {
+    It 'returns the new lines and the stamp to continue from' {
+        $lines = @([pscustomobject]@{ Time = [datetime]'2026-12-09 10:00:01'; Stamp = 's1'; Text = 'een' }, [pscustomobject]@{ Time = [datetime]'2026-12-09 10:00:02'; Stamp = 's2'; Text = '<twee>' })
+        $j = ConvertTo-GsmOutputJson -Lines $lines -After 's0'
+        $j.after | Should -Be 's2'
+        $j.lines[1].text | Should -Be '<twee>'
+        $j.lines[0].time | Should -Be '10:00:01'
+        ($j | ConvertTo-Json -Depth 4 | ConvertFrom-Json).lines.Count | Should -Be 2
+    }
+    It 'keeps the old stamp when there is nothing new, and still sends a list' {
+        $j = ConvertTo-GsmOutputJson -Lines @() -After 's0'
+        $j.after | Should -Be 's0'
+        ($j | ConvertTo-Json -Depth 4) | Should -Match '"lines":\s*\[\s*\]'
+    }
+    It 'points the output box at the server and does not put output in the HTML itself' {
+        $html = Get-GsmLiveOutputHtml -Name 'my server'
+        $html | Should -BeLike '*data-src="/servers/my%20server/output"*'
+        $html | Should -BeLike '*textContent*'   # lines are added as text, never as HTML
+        $html | Should -Not -BeLike '*innerHTML*'
+    }
+}

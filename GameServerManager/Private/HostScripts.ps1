@@ -334,3 +334,15 @@ $script:HostScript.SetConfigLine = {
     $out = & docker run --rm -v ($Volume + ':/data') -e ('P=' + $Path) -e ('K=' + $Key) -e ('V=' + $Value) $HelperImage sh -c $sh 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Configuratie schrijven mislukt: $(($out | Out-String).Trim())" }
 }
+
+# Recent output of a server (its console log), for the live view. Lines start with Docker's own
+# timestamp ("2026-12-09T10:00:00.123456789Z text"), so the caller can ask only for newer lines.
+# Since: a Docker timestamp ('' = from the start); Tail: at most this many lines.
+$script:HostScript.Output = {
+    param([string]$Container, [string]$Since, [int]$Tail)
+    $a = @('logs', '--timestamps', '--tail', "$Tail")
+    if ($Since) { $a += @('--since', $Since) }
+    $out = & docker @a $Container 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Output lezen mislukt: $(($out | Out-String).Trim())" }
+    $out | ForEach-Object { "$_" }
+}

@@ -52,3 +52,45 @@ function Save-GameServer {
         }
     }
 }
+
+function Get-GameServerOutput {
+    <#
+    .SYNOPSIS
+        Shows what a server prints on its console (live server output), newest last.
+    .DESCRIPTION
+        Reads the container's log on its host. -After returns only lines newer than a Stamp from
+        an earlier call (the web interface polls like this). -Follow keeps printing new lines
+        until Ctrl+C, like 'tail -f'. Reading output is not written to the audit trail.
+    .EXAMPLE
+        Get-GameServerOutput survival -Tail 20
+    .EXAMPLE
+        Get-GameServerOutput vrienden -Follow
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory, Position = 0, ValueFromPipelineByPropertyName)][string]$Name,
+        [ValidateRange(1, 2000)][int]$Tail = 200,
+        # A Stamp from an earlier result: only newer lines are returned.
+        [string]$After,
+        [switch]$Follow,
+        [ValidateRange(1, 60)][int]$PollSeconds = 2
+    )
+    process {
+        $rec = Get-GsmServerRecord -Name $Name
+        if (-not $rec) { throw "Onbekende server '$Name'." }
+        $gameProfile = Get-GameProfile -Id $rec.Game
+        $skip = Get-GsmOptional $gameProfile 'OutputSkipPattern'
+        $gsmHost = Get-GsmHost -Name $rec.Host
+        if ($After -and $null -eq (ConvertTo-GsmDockerTime $After)) { throw "Ongeldige tijd '$After' (verwacht een Stamp uit een eerder resultaat)." }
+
+        $last = $After
+        do {
+            # 'since' is inclusive in Docker, so the line at $last itself comes back and is dropped by the parser.
+            $raw = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.Output -ArgumentList $rec.Container, "$last", $Tail
+            $lines = @(ConvertFrom-GsmOutputLine -Lines @($raw) -After $last -SkipPattern $skip)
+            if ($lines.Count) { $last = $lines[-1].Stamp }
+            $lines
+            if ($Follow) { Start-Sleep -Seconds $PollSeconds }
+        } while ($Follow)
+    }
+}

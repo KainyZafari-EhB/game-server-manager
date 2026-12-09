@@ -41,6 +41,11 @@ function Test-GsmGameProfile {
             $problems.Add("BackupPaths: ongeldig pad '$bp'")
         }
     }
+    foreach ($key in 'OutputSkipPattern') {
+        if ($GameProfile[$key]) {
+            try { $null = [regex]::new($GameProfile[$key]) } catch { $problems.Add("${key}: geen geldige regex") }
+        }
+    }
     $guide = $GameProfile['InternetGuide']
     if ($guide -and $guide -cnotmatch '^[a-z0-9][a-z0-9-]*\.md$') {
         # A file name in docs/, shown as a help page: no paths.
