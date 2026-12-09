@@ -141,6 +141,17 @@ gamebestanden van de server gelezen wordt (bv. `Military Knife (121)`). De knopp
 het profiel (`Actions`), met de syntax uit de `help` van de server zelf. Geven kan alleen met
 **cheats** aan; die leest de server bij het starten, dus aanzetten betekent herstarten.
 
+Minecraft heeft dezelfde soort knoppen (item geven, spelmodus, genezen, levels, teleporteren,
+dag/nacht, weer, moeilijkheid, opslaan, kick/ban/op), zonder cheats-schakelaar: commando's van de
+serverconsole mogen altijd. De itemlijst komt uit de server zelf: de ingebouwde datagenerator van
+Minecraft geeft de exacte lijst die `/give` aanvaardt (1685 items in 26.4), `en_us.json` in de
+serverjar de Engelse namen. Dat duurt een paar seconden; de monitor doet het zodra de server klaar is,
+en de lijst blijft bewaard tot de volgende start (een update kan nieuwe items brengen).
+
+In de webinterface is elk veld met een lijst een **zoeklijst**: typ een paar letters (naam of ID) en
+tik op een item; namen die beginnen met wat je typte staan bovenaan. Ze werkt met muis, toetsenbord
+(pijltjes, Enter, Esc) en touch, ook waar de `<datalist>` van de browser niets toont (veel gsm's).
+
 ```powershell
 Set-GameServerCheatMode vrienden $true -Restart
 Get-GameServerAction vrienden | Format-Table Id, Label, Available

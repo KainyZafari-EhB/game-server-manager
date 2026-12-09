@@ -160,7 +160,7 @@ function Get-GsmActionHtml {
                     'catalog' {
                         $cat = Get-Opt $f 'Catalog'
                         $list = if ($Catalogs[$cat]) { " list=`"cat-$(E $cat)`"" } else { '' }
-                        "<input id=`"$id`" name=`"$fname`" required maxlength=`"64`" autocomplete=`"off`" placeholder=`"typ een paar letters`"$list>"
+                        "<input id=`"$id`" name=`"$fname`" required maxlength=`"120`" autocomplete=`"off`" placeholder=`"typ een paar letters`"$list>"
                     }
                     default {
                         # Suggestions: a list under the field (any other text can still be typed).
@@ -271,6 +271,13 @@ details.danger-zone summary{color:var(--bad)}.summary{font-weight:600}button.big
 .next{padding:.7rem .9rem;border-radius:8px;margin:0 0 .8rem;border:1px solid;border-left-width:5px}.next.ok{color:var(--ok)}.next.info{color:var(--info)}.next.warn{color:var(--warn)}.next.error{color:var(--bad)}
 .action-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.75rem}.action-card{border:1px solid var(--line);border-radius:10px;padding:.7rem .8rem;background:var(--bg)}
 .action-card fieldset{border:0;padding:0;margin:0;min-width:0}.action-card label{font-size:.85rem;margin:.4rem 0 .15rem}.action-card input,.action-card select{background:var(--card);max-width:none}.action-card button{margin-top:.6rem}
+.combo{position:relative;max-width:360px}.action-card .combo{max-width:none}.combo input{padding-right:2.4rem}
+.combo .combo-toggle{position:absolute;right:1px;top:1px;bottom:1px;width:2.2rem;margin:0;padding:0;border:0;border-radius:0 6px 6px 0;background:none;color:var(--muted);font-size:1rem;cursor:pointer}
+.combo-list{position:absolute;z-index:20;left:0;right:0;top:100%;margin:.2rem 0 0;padding:.25rem;list-style:none;max-height:16rem;overflow-y:auto;overscroll-behavior:contain;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 22px rgba(0,0,0,.18)}
+.combo-list li{display:flex;justify-content:space-between;align-items:baseline;gap:.6rem;padding:.5rem .55rem;border-radius:6px;cursor:pointer}
+.combo-list li small{color:var(--muted);font-size:.78rem;overflow-wrap:break-word;text-align:right;min-width:0}
+.combo-list li.active,.combo-list li:hover{background:color-mix(in srgb,var(--accent) 14%,var(--card))}
+.combo-list li.combo-note{color:var(--muted);font-size:.82rem;cursor:default;background:none}
 .action-title{font-weight:700}fieldset:disabled{opacity:.55}details.action-group{margin:.9rem 0}details.action-group>summary{cursor:pointer;font-weight:700;margin-bottom:.5rem}ul.players{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:.4rem}ul.players li{border:1px solid var(--line);border-radius:999px;padding:.15rem .3rem .15rem .7rem;display:flex;align-items:center;gap:.3rem}.cheats{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;padding:.6rem .8rem;border:1px dashed var(--line);border-radius:8px}
 pre.console{background:#0b0e11;color:#d1e7d1;padding:.7rem;border-radius:8px;white-space:pre-wrap}pre.live{height:22rem;overflow-y:auto;font-size:.82rem;margin:.4rem 0}pre.live .time{color:#7c8a96}
 .live-head{display:flex;flex-wrap:wrap;gap:.3rem 1rem;align-items:center}label.inline-check{display:inline-flex;gap:.3rem;align-items:center;font-weight:400;margin:0 0 0 auto}label.inline-check.left{margin:0}.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:1rem}figure.chart{margin:0}figure.chart figcaption{font-weight:700;margin-bottom:.3rem}
@@ -292,6 +299,85 @@ document.addEventListener('submit', e => {
   const clicked = e.submitter;
   if (clicked && clicked.dataset.busy) clicked.textContent = clicked.dataset.busy;
   setTimeout(() => form.querySelectorAll('button').forEach(b => { b.disabled = true; }), 0);
+});
+// Search list under fields with a list of names (items, vehicles): type a few letters and tap one.
+// Replaces the browser's own <datalist>, which phones show badly or not at all. Without JavaScript the
+// datalist stays, and any name can always be typed.
+document.querySelectorAll('input[list]').forEach(input => {
+  const source = document.getElementById(input.getAttribute('list'));
+  if (!source) return;
+  const all = [...source.options].map(o => {
+    const m = o.value.match(/^(.*) \(([^()]+)\)$/);
+    return { value: o.value, name: m ? m[1] : o.value, id: m ? m[2] : '', key: o.value.toLowerCase() };
+  });
+  input.removeAttribute('list');
+  const wrap = document.createElement('div');
+  wrap.className = 'combo';
+  input.parentNode.insertBefore(wrap, input);
+  wrap.appendChild(input);
+  const toggle = document.createElement('button');
+  toggle.type = 'button'; toggle.className = 'combo-toggle'; toggle.tabIndex = -1;
+  toggle.setAttribute('aria-label', 'Toon de lijst'); toggle.textContent = '▾';
+  const list = document.createElement('ul');
+  list.className = 'combo-list'; list.id = input.id + '-list'; list.setAttribute('role', 'listbox'); list.hidden = true;
+  wrap.append(toggle, list);
+  input.setAttribute('role', 'combobox'); input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-expanded', 'false'); input.setAttribute('aria-controls', list.id);
+  let shown = [], active = -1;
+  const max = 80;
+  function note(text) { const li = document.createElement('li'); li.className = 'combo-note'; li.textContent = text; return li; }
+  function show(on) {
+    list.hidden = !on;
+    input.setAttribute('aria-expanded', on ? 'true' : 'false');
+    if (!on) { active = -1; input.removeAttribute('aria-activedescendant'); }
+  }
+  function render() {
+    const terms = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let hits = terms.length ? all.filter(e => terms.every(t => e.key.includes(t))) : all;
+    if (terms.length) {
+      // First the exact name, then names that start with what was typed, then IDs that do; the rest
+      // keeps its alphabetical order.
+      const start = terms.join(' ');
+      const rank = e => { const n = e.name.toLowerCase(); return n === start ? 0 : n.startsWith(start) ? 1 : e.id.toLowerCase().startsWith(start) ? 2 : 3; };
+      hits = hits.map((e, i) => [rank(e), i, e]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+    }
+    shown = hits.slice(0, max);
+    active = -1;
+    list.replaceChildren(...shown.map((e, i) => {
+      const li = document.createElement('li');
+      li.id = list.id + '-' + i; li.setAttribute('role', 'option');
+      const name = document.createElement('span'); name.textContent = e.name; li.append(name);
+      // A long ID only wraps after an underscore, not in the middle of a word.
+      if (e.id) { const id = document.createElement('small'); id.textContent = e.id.replace(/_/g, '_\u200B'); li.append(id); }
+      li.addEventListener('mousedown', ev => ev.preventDefault());   // keep the focus in the field
+      li.addEventListener('click', () => choose(i));
+      return li;
+    }));
+    if (!hits.length) list.append(note('Niets gevonden. Je kan de naam ook gewoon intypen.'));
+    else if (hits.length > max) list.append(note((hits.length - max) + ' meer: typ verder om te zoeken.'));
+    show(true);
+  }
+  function choose(i) { input.value = shown[i].value; show(false); }
+  function move(step) {
+    if (list.hidden) render();
+    if (!shown.length) return;
+    active = (active + step + shown.length) % shown.length;
+    [...list.children].forEach((li, i) => li.classList.toggle('active', i === active));
+    const li = list.children[active];
+    input.setAttribute('aria-activedescendant', li.id);
+    li.scrollIntoView({ block: 'nearest' });
+  }
+  input.addEventListener('input', render);
+  input.addEventListener('focus', render);
+  input.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+    else if (e.key === 'Enter' && !list.hidden && active >= 0) { e.preventDefault(); choose(active); }
+    else if (e.key === 'Escape' && !list.hidden) { e.preventDefault(); show(false); }
+  });
+  input.addEventListener('blur', () => setTimeout(() => show(false), 200));
+  toggle.addEventListener('mousedown', e => e.preventDefault());
+  toggle.addEventListener('click', () => { if (list.hidden) { input.focus(); render(); } else show(false); });
 });
 // Refresh the parts marked data-live every 15 seconds, so crashes and restarts show up without reloading.
 setInterval(async () => {

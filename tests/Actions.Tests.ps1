@@ -22,6 +22,15 @@ BeforeAll {
                     'Name APC'                                    # newer asset without ID
                     'ID 1444'                                     # no name: skipped
                 }
+                'CatalogExec' {
+                    $script:Fake.CatalogReads++
+                    $script:Fake.Calls.Add("catalog:$($ArgumentList[0])")
+                    "diamond_sword`tDiamond Sword"
+                    "oak_planks`tOak Planks`r"
+                    "tnt`t"                                       # no name: the id is shown
+                    'Picked up _JAVA_OPTIONS'                     # java noise without a tab: skipped
+                    "bad id;rm`tEvil"                             # an id a command could misread: skipped
+                }
                 default { throw "unexpected host script $_" }
             }
         }
@@ -56,6 +65,15 @@ Describe 'Building a command from an action' {
             @{ Name = 'item'; Label = 'Item'; Type = 'catalog'; Catalog = 'item' }
             @{ Name = 'amount'; Label = 'Aantal'; Type = 'number'; Min = 1; Max = 100; Default = 1 }) }
         $script:Items = @{ item = @([pscustomobject]@{ Id = 121; Name = 'Military Knife' }, [pscustomobject]@{ Id = 54; Name = 'Ambulance' }, [pscustomobject]@{ Id = 168; Name = 'Ambulance' }) }
+    }
+
+    It 'takes the text ID from a Minecraft list entry, but not words in brackets that are no ID' {
+        InModuleScope GameServerManager -Parameters @{ A = $script:Give } {
+            $mc = @{ item = @([pscustomobject]@{ Id = 'diamond_sword'; Name = 'Diamond Sword' }, [pscustomobject]@{ Id = 'oak_planks'; Name = 'Oak Planks' }) }
+            ConvertTo-GsmActionCommand -Action $A -Values @{ player = 'Steve'; item = 'Diamond Sword (diamond_sword)'; amount = 2 } -Catalogs $mc | Should -Be 'give Steve/diamond_sword/2'
+            ConvertTo-GsmActionCommand -Action $A -Values @{ player = 'Steve'; item = 'Oak Planks'; amount = 2 } -Catalogs $mc | Should -Be 'give Steve/oak_planks/2'
+            ConvertTo-GsmActionCommand -Action $A -Values @{ player = 'Steve'; item = 'Maplestrike (Blue)'; amount = 1 } -Catalogs $mc | Should -Be 'give Steve/Maplestrike (Blue)/1'
+        }
     }
 
     It 'fills in the template and uses the default for an empty field' {
@@ -152,6 +170,28 @@ Describe 'Name lists' {
         $script:Fake.CatalogReads | Should -Be 1
         Get-GameServerCatalog -Name ut -Catalog item -Refresh | Out-Null
         $script:Fake.CatalogReads | Should -Be 2
+    }
+
+    It 'makes the Minecraft item list in the running container, and keeps it until the server starts again' {
+        InModuleScope GameServerManager {
+            Save-GsmServerRecord -Record ([ordered]@{ Name = 'mc'; Game = 'minecraft-java'; Host = 'local'; Container = 'gsm-mc'; Volume = 'gsm-mc-data'; Ports = @(); DesiredState = 'Running'; ReadyForStart = 'run-1' })
+        }
+        $list = @(Get-GameServerCatalog -Name mc -Catalog item)
+        ($list.Id -join ',') | Should -Be 'diamond_sword,oak_planks,tnt'
+        ($list | Where-Object Id -eq 'tnt').Name | Should -Be 'tnt'
+        $script:Fake.Calls | Should -Contain 'catalog:gsm-mc'
+        Get-GameServerCatalog -Name mc -Catalog item | Out-Null
+        $script:Fake.CatalogReads | Should -Be 1
+        InModuleScope GameServerManager { $r = Get-GsmServerRecord -Name mc; $r.ReadyForStart = 'run-2'; Save-GsmServerRecord -Record $r }
+        @(Get-GameServerCatalog -Name mc -Catalog item).Count | Should -Be 3
+        $script:Fake.CatalogReads | Should -Be 2
+    }
+
+    It 'reads "id<TAB>name" lines from a list script' {
+        InModuleScope GameServerManager {
+            $e = @(ConvertFrom-GsmCatalogLine -Lines "tnt`tTNT", "oak_planks`tOak Planks", 'no tab here', "Bad Id`tX")
+            ($e.Id -join ',') | Should -Be 'oak_planks,tnt'
+        }
     }
 
     It 'refuses a list the game does not have' {

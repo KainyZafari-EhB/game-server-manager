@@ -191,6 +191,11 @@ Describe 'Page helpers that use Pode' {
         Set-GsmAuditUser -UserName $null
     }
 
+    It 'turns every field with a list into a search list that works on a phone' {
+        $page = ConvertTo-GsmPage -Title 't' -Body '<input id="x" list="l">'
+        $page | Should -BeLike "*querySelectorAll('input[[]list[]]')*role', 'combobox'*"
+        $page | Should -BeLike '*.combo-list{*'
+    }
     It 'builds a page: title, menu with the active item, the user, and encoded messages' {
         $global:WebEvent = @{ Auth = @{ User = @{ Name = 'kz<b>' } } }
         Add-PodeFlashMessage -Name 'error' -Message 'Fout <script>'
@@ -472,8 +477,11 @@ Describe 'Minecraft action buttons' {
         }
         $script:mcHtml = Get-GsmActionHtml -Name 'mc' -Actions $mcActs
     }
-    It 'shows item suggestions under the item field, and any item can still be typed' {
-        $mcHtml | Should -BeLike '*id="f-give-item"*list="sug-f-give-item"*<datalist id="sug-f-give-item"><option value="diamond">*'
+    It 'gives the item field the item list of the server, and any item can still be typed' {
+        $html = Get-GsmActionHtml -Name 'mc' -Actions $mcActs -Catalogs @{ item = @([pscustomobject]@{ Id = 'diamond_sword'; Name = 'Diamond Sword' }) }
+        $html | Should -BeLike '*id="f-give-item"*list="cat-item"*<datalist id="cat-item"><option value="Diamond Sword (diamond_sword)">*'
+        $mcHtml | Should -BeLike '*id="f-give-item"*'
+        $mcHtml | Should -Not -BeLike '*list="cat-item"*'
     }
     It 'asks for a player name, not a Steam ID' {
         $mcHtml | Should -BeLike '*class="player"*placeholder="spelersnaam"*'

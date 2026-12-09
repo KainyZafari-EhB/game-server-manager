@@ -42,6 +42,14 @@ Describe 'Minecraft on real Docker' -Tag 'Integration' -Skip:(-not $dockerOk) {
         Invoke-GameServerAction -Name $name -Action 'players' | Should -BeLike '*players online*'
         Invoke-GameServerAction -Name $name -Action 'pardon' -Values @{ player = 'NiemandOnline' } -Confirm:$false | Out-Null
     }
+    It 'makes the item list from the server itself, and gives an item picked from it' {
+        $items = @(Get-GameServerCatalog -Name $name -Catalog item -Refresh)
+        $items.Count | Should -BeGreaterThan 1000
+        ($items | Where-Object Id -eq 'diamond_sword').Name | Should -Be 'Diamond Sword'
+        $items.Id | Should -Not -Contain 'air'
+        # As the search list fills it in: "Name (id)". No player online, but the item is accepted.
+        "$(Invoke-GameServerAction -Name $name -Action give -Values @{ player = 'NiemandOnline'; item = 'Diamond Sword (diamond_sword)'; amount = 1 })" | Should -BeLike '*No player was found*'
+    }
     It 'backs up and restores the world' {
         $b = Backup-GameServer -Name $name
         $b.SizeMB | Should -BeGreaterThan 0

@@ -64,6 +64,36 @@
         Give    = 'give {0} {1} {2}'
     }
 
+    # Name lists for the action buttons. The item list comes from the server itself: Minecraft's data
+    # generator writes the exact item registry (what /give accepts), en_us.json in the server jar has
+    # the English names. Takes a few seconds; kept until the server starts again.
+    Catalogs     = @{
+        item = @{ Script = @'
+J=$(ls /data/minecraft_server.*.jar 2>/dev/null | head -1)
+[ -n "$J" ] || exit 0
+V=${J#/data/minecraft_server.}; V=${V%.jar}
+G=/tmp/gsm-catalog; rm -rf "$G"; mkdir -p "$G"
+cd /tmp && java -Xmx512m -DbundlerMainClass=net.minecraft.data.Main -jar "$J" --reports --output "$G" > "$G/log" 2>&1 || { tail -5 "$G/log" >&2; exit 5; }
+unzip -p "/data/versions/$V/server-$V.jar" assets/minecraft/lang/en_us.json > "$G/en.json" 2>/dev/null
+python3 - "$G" <<'PY'
+import json, os, sys
+g = sys.argv[1]
+items = json.load(open(os.path.join(g, 'reports', 'registries.json')))['minecraft:item']['entries']
+try:
+    names = json.load(open(os.path.join(g, 'en.json'), encoding='utf-8'))
+except Exception:
+    names = {}
+for key in items:
+    i = key.split(':', 1)[1]
+    if i == 'air':
+        continue
+    n = names.get('item.minecraft.' + i) or names.get('block.minecraft.' + i) or i.replace('_', ' ').title()
+    print(i + '\t' + n)
+PY
+rm -rf "$G"
+'@ }
+    }
+
     # Lines the server prints that the monitor turns into log entries (and Discord messages).
     # The first rule a line matches counts; Ignore leaves known harmless lines out.
     OutputAlerts = @(
@@ -78,16 +108,11 @@
     # Syntax of Minecraft Java 1.21 (checked on a real server).
     Actions      = @(
         @{ Id = 'give'; Group = 'Spelers'; Label = 'Item geven'
-           Description = 'Geef een speler een item. Kies uit de lijst of typ de Engelse naam, bijvoorbeeld diamond of oak_planks.'
+           Description = 'Geef een speler een item. Typ een paar letters van de Engelse naam (bv. diamond) en kies uit de lijst.'
            Template = 'give {player} {item} {amount}'
            Fields = @(
                @{ Name = 'player'; Label = 'Speler'; Type = 'player'; Placeholder = 'spelersnaam' }
-               @{ Name = 'item'; Label = 'Item'; Type = 'text'; Max = 64; Placeholder = 'bv. diamond'
-                  Suggestions = @('diamond', 'iron_ingot', 'gold_ingot', 'emerald', 'coal', 'oak_log', 'oak_planks', 'cobblestone', 'stone', 'glass',
-                                  'torch', 'crafting_table', 'furnace', 'chest', 'bed', 'bread', 'cooked_beef', 'golden_apple',
-                                  'diamond_sword', 'diamond_pickaxe', 'diamond_axe', 'diamond_shovel', 'bow', 'arrow', 'shield',
-                                  'diamond_helmet', 'diamond_chestplate', 'diamond_leggings', 'diamond_boots', 'elytra', 'firework_rocket',
-                                  'ender_pearl', 'experience_bottle', 'saddle', 'name_tag', 'tnt') }
+               @{ Name = 'item'; Label = 'Item'; Type = 'catalog'; Catalog = 'item' }
                @{ Name = 'amount'; Label = 'Aantal'; Type = 'number'; Min = 1; Max = 640; Default = 1 }
            ) }
         @{ Id = 'gamemode'; Group = 'Spelers'; Label = 'Spelmodus'

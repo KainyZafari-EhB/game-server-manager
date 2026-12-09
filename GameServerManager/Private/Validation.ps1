@@ -64,6 +64,13 @@ function Test-GsmGameProfile {
         if ("$($steam['SteamCmd'])" -notmatch '^/[A-Za-z0-9._/-]+$') { $problems.Add('Steam.SteamCmd moet een absoluut pad in de container zijn') }
         if ($steam['User'] -and "$($steam['User'])" -notmatch '^[a-z_][a-z0-9_-]{0,31}$') { $problems.Add('Steam.User is geen geldige gebruikersnaam') }
     }
+    $catalogs = $GameProfile['Catalogs']
+    if ($catalogs) {
+        foreach ($c in $catalogs.Keys) {
+            $d = $catalogs[$c]
+            if (-not ($d -is [hashtable]) -or -not ($d['Path'] -or $d['Script'])) { $problems.Add("Catalogs '$c': geef Path (map met spelbestanden) of Script (maakt de lijst in de container)") }
+        }
+    }
     $ids = @{}
     foreach ($rule in @($GameProfile['OutputAlerts'] | Where-Object { $_ })) {
         if (-not ($rule -is [hashtable])) { $problems.Add('OutputAlerts: elke regel is een hashtable'); continue }

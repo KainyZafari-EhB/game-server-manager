@@ -70,11 +70,13 @@ function ConvertTo-GsmActionCommand {
                 $raw
             }
             'catalog' {
+                $list = @($Catalogs[(Get-GsmOptional $f 'Catalog')] | Where-Object { $_ })
+                $inList = $raw -match '\(([^()]+)\)$' -and ($Matches[1] -match '^\d+$' -or @($list | Where-Object { "$($_.Id)" -eq $Matches[1] }).Count)
                 if ($raw -match '^\d+$') { $raw }
-                elseif ($raw -match '\((\d+)\)$') { $Matches[1] }
+                elseif ($inList -and $raw -match '\(([^()]+)\)$') { $Matches[1] }   # "Diamond Sword (diamond_sword)" from the list
                 else {
                     # A name: use the ID when exactly one entry has this name, otherwise let the game look it up.
-                    $hits = @($Catalogs[(Get-GsmOptional $f 'Catalog')] | Where-Object { $_.Name -eq $raw -and $_.Id })
+                    $hits = @($list | Where-Object { $_.Name -eq $raw -and $_.Id })
                     if ($hits.Count -eq 1) { "$($hits[0].Id)" } else { $raw }
                 }
             }
@@ -121,8 +123,14 @@ function Get-GameServerCatalog {
     .SYNOPSIS
         Lists the names a game knows for an action field, e.g. all Unturned items with their ID.
     .DESCRIPTION
-        Read from the game files on the server's host and kept for a day in <config>/cache, because
-        reading takes a few seconds. Empty until the server has started once (the game downloads then).
+        Two kinds, by the profile's Catalogs entry:
+        - Path (Unturned): read from the game files in the server's volume; kept for a day in
+          <config>/cache, because reading takes a few seconds. Empty until the server has started
+          once (the game downloads then).
+        - Script (Minecraft): run inside the running container, prints "id<TAB>name" lines; kept
+          until the server starts again (an update can bring new items), because it takes a few
+          seconds of CPU. Needs a running server the first time.
+        Each entry has Id (a number for Unturned, a name like diamond_sword for Minecraft) and Name.
     .EXAMPLE
         Get-GameServerCatalog -Name vrienden -Catalog item | Where-Object Name -like '*knife*'
     #>
@@ -140,20 +148,35 @@ function Get-GameServerCatalog {
 
     $cacheDir = Join-Path (Get-GsmPath -Name Root) 'cache'
     $cacheFile = Join-Path $cacheDir "$Name-$Catalog.json"
-    if (-not $Refresh -and (Test-Path $cacheFile) -and (Get-Item $cacheFile).LastWriteTime -gt (Get-Date).AddDays(-1)) {
-        return @(Get-Content $cacheFile -Raw | ConvertFrom-Json)
-    }
-    $lines = Invoke-GsmOnSingleHost -GsmHost (Get-GsmHost -Name $rec.Host) -ScriptBlock $script:HostScript.CatalogList `
-        -ArgumentList $rec.Volume, $def.Path, (Get-GsmSetting).Backup.HelperImage
-    $entries = @(foreach ($line in $lines) {
-        # "ID 1196 Name Handcuffs Key"; the ID is missing for some newer assets (the name still works).
-        if ("$line" -match '^(?:ID\s+(\d+)\s+)?\W{0,3}Name\s+(.+)$') {
-            [pscustomobject]@{ Id = $(if ($Matches[1]) { [int]$Matches[1] } else { $null }); Name = $Matches[2].Trim() }
+    $script = Get-GsmOptional $def 'Script'
+    # A script list is valid for one run of the server: ReadyForStart changes at every (re)start.
+    $run = if ($script) { "$($rec.ReadyForStart)" } else { '' }
+    if (-not $Refresh -and (Test-Path $cacheFile)) {
+        $cached = Get-Content $cacheFile -Raw | ConvertFrom-Json
+        if ($script) {
+            if ($cached.PSObject.Properties['Run'] -and "$($cached.Run)" -eq $run) { return @($cached.Entries) }
         }
-    }) | Sort-Object Name, Id
+        elseif ((Get-Item $cacheFile).LastWriteTime -gt (Get-Date).AddDays(-1)) { return @($cached) }
+    }
+    $gsmHost = Get-GsmHost -Name $rec.Host
+    $entries = if ($script) {
+        $lines = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.CatalogExec -ArgumentList $rec.Container, $script, "$(Get-GsmOptional $def 'User')"
+        ConvertFrom-GsmCatalogLine -Lines @($lines)
+    }
+    else {
+        $lines = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.CatalogList -ArgumentList $rec.Volume, $def.Path, (Get-GsmSetting).Backup.HelperImage
+        @(foreach ($line in $lines) {
+            # "ID 1196 Name Handcuffs Key"; the ID is missing for some newer assets (the name still works).
+            if ("$line" -match '^(?:ID\s+(\d+)\s+)?\W{0,3}Name\s+(.+)$') {
+                [pscustomobject]@{ Id = $(if ($Matches[1]) { [int]$Matches[1] } else { $null }); Name = $Matches[2].Trim() }
+            }
+        }) | Sort-Object Name, Id
+    }
+    $entries = @($entries)
     if ($entries.Count) {
         New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
-        ConvertTo-Json -InputObject @($entries) -Depth 3 | Set-Content -Path $cacheFile -Encoding UTF8
+        $data = if ($script) { [ordered]@{ Run = $run; Entries = $entries } } else { $entries }
+        ConvertTo-Json -InputObject $data -Depth 4 | Set-Content -Path $cacheFile -Encoding UTF8
     }
     $entries
 }

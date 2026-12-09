@@ -226,6 +226,19 @@ $script:HostScript.CatalogList = {
     $out | ForEach-Object { "$_" }
 }
 
+# A name list made by a script inside the running container (Minecraft: its item registry).
+# The script travels base64-encoded: any quotes in it survive, also through Windows PowerShell 5.1.
+$script:HostScript.CatalogExec = {
+    param([string]$Container, [string]$Script, [string]$User)
+    $b = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Script))
+    $a = @('exec')
+    if ($User) { $a += @('-u', $User) }
+    $a += @('-e', ('GSMB=' + $b), $Container, 'sh', '-c', 'echo $GSMB | base64 -d | sh')
+    $out = & docker @a 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Lijst maken mislukt: $(($out | Select-Object -Last 5 | Out-String).Trim())" }
+    $out | ForEach-Object { "$_" }
+}
+
 # --- Backups -------------------------------------------------------------------
 # Backups live in a Docker volume on the host (/backups/<server>/<file>.tar.gz) and a
 # small helper container runs tar. This works the same on Windows and Linux hosts.

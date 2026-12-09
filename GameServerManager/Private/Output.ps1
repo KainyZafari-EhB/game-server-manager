@@ -34,3 +34,20 @@ function ConvertTo-GsmDockerTime {
         [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$parsed)
     if ($ok) { $parsed } else { $null }
 }
+
+function ConvertFrom-GsmCatalogLine {
+    <#
+    .SYNOPSIS
+        Turns "id<TAB>name" lines (from a catalog script) into entries with Id and Name, sorted by name.
+        Lines without a tab, or with an id that has characters a command could misread, are left out.
+    .EXAMPLE
+        ConvertFrom-GsmCatalogLine -Lines "diamond_sword`tDiamond Sword"
+    #>
+    param([string[]]$Lines = @())
+    @(foreach ($line in $Lines) {
+        $id, $name = "$line".TrimEnd("`r") -split "`t", 2
+        if ($null -eq $name -or $id -notmatch '^[a-z0-9_.:-]{1,80}$') { continue }
+        $name = $name.Trim()
+        [pscustomobject]@{ Id = $id; Name = $(if ($name) { $name } else { $id }) }
+    }) | Sort-Object Name, Id
+}

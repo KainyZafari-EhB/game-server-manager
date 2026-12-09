@@ -68,6 +68,7 @@ Describe 'Invoke-GameServerMonitor' {
         }
         $script:started = [System.Collections.Generic.List[string]]::new()
         $script:running = $false
+        Mock Get-GameServerCatalog -ModuleName GameServerManager -MockWith { }
         Mock Invoke-GsmOnHost -ModuleName GameServerManager -MockWith {
             foreach ($h in $GsmHost) {
                 $kind = $script:HS.Keys | Where-Object { $script:HS[$_].ToString() -eq $ScriptBlock.ToString() }
@@ -116,6 +117,11 @@ Describe 'Invoke-GameServerMonitor' {
             Should -Invoke Test-GameServerUpdate -ModuleName GameServerManager -Times 1 -Exactly -ParameterFilter { $Name -eq 'mc' }
         }
         finally { $saved | Set-Content $file }
+    }
+    It 'makes the Minecraft item list once a started server is ready, so the page does not wait for it' {
+        $script:running = $true
+        1..2 | ForEach-Object { Invoke-GameServerMonitor | Out-Null }
+        Should -Invoke Get-GameServerCatalog -ModuleName GameServerManager -Times 1 -Exactly -ParameterFilter { $Name -eq 'mc' -and $Catalog -eq 'item' }
     }
     It 'does not check when UpdateCheck.OnStart is off' {
         Mock Test-GameServerUpdate -ModuleName GameServerManager -MockWith { }

@@ -214,6 +214,19 @@ function Invoke-GameServerMonitor {
         Invoke-GsmServerAction -Name $toRecycle -Action Start -StartedBy 'monitor' -ErrorAction Continue
     }
 
+    # A server that has just started: make its name lists for the action buttons that come from the
+    # running server (Minecraft items, a few seconds), so the server page does not wait for them.
+    foreach ($n in $justReady) {
+        $rec = $records | Where-Object Name -eq $n | Select-Object -First 1
+        $lists = if ($rec -and $profiles.ContainsKey($rec.Game)) { Get-GsmOptional $profiles[$rec.Game] 'Catalogs' } else { $null }
+        if (-not $lists) { continue }
+        foreach ($c in @($lists.Keys)) {
+            if (-not (Get-GsmOptional $lists[$c] 'Script')) { continue }
+            try { Get-GameServerCatalog -Name $n -Catalog $c | Out-Null }
+            catch { Write-GsmLog -Level DEBUG -Message "Lijst '$c' van '$n' maken mislukt: $($_.Exception.Message)" -Server $n -Action 'Catalog' -Result 'Failed' }
+        }
+    }
+
     # A server that has just started: is there a newer version? (says so once per new version)
     if ($justReady.Count -and (Get-GsmOptional $settings.UpdateCheck 'OnStart')) {
         foreach ($n in $justReady) {

@@ -4,6 +4,8 @@ BeforeAll {
     . (Join-Path $PSScriptRoot 'TestHelper.ps1')
     Initialize-GsmTestEnvironment
     $script:HS = InModuleScope GameServerManager { $script:HostScript }
+    # A Minecraft server that becomes ready gets its item list made in the container: not in unit tests.
+    Mock Get-GameServerCatalog -ModuleName GameServerManager -MockWith { }
     InModuleScope GameServerManager {
         Save-GsmServerRecord -Record ([ordered]@{ Name = 'mc'; Game = 'minecraft-java'; Host = 'local'; Container = 'gsm-mc'; DesiredState = 'Running'; Ports = @() })
     }

@@ -4,6 +4,8 @@ BeforeAll {
     . (Join-Path $PSScriptRoot 'TestHelper.ps1')
     Initialize-GsmTestEnvironment
     $script:HS = InModuleScope GameServerManager { $script:HostScript }
+    # A Minecraft server that becomes ready gets its item list made in the container: not in unit tests.
+    Mock Get-GameServerCatalog -ModuleName GameServerManager -MockWith { }
 
     # An A2S_INFO answer as a real server sends it.
     function New-A2SInfo {
