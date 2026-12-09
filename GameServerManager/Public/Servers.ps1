@@ -23,8 +23,8 @@
         [securestring]$LoginToken,
         # Turn cheats on (Unturned: needed to give items, vehicles and experience).
         [switch]$Cheats,
-        # The most memory the server may use (a hard limit); it takes what it needs up to this.
-        # Default: the game's RecommendedMemoryGB. Change later with Set-GameServerMemory.
+        # Java games (Minecraft): how far the memory may grow; it starts small. Other games take
+        # what they need. Default: the game's RecommendedMemoryGB. Change later with Set-GameServerMemory.
         [ValidateRange(1, 256)][int]$MemoryGB,
         [ValidateRange(0, 1440)][int]$AutosaveMinutes = 15,
         [ValidateRange(0, 10080)][int]$BackupIntervalMinutes = 360,
@@ -74,8 +74,8 @@
         $recommended = Get-GsmOptional $gameProfile 'RecommendedMemoryGB'
         $MemoryGB = if ($recommended) { [int]$recommended } else { 2 * $minMemory }
     }
-    if ($MemoryGB -lt $minMemory) { throw "$($gameProfile.DisplayName) heeft minstens $minMemory GB nodig (MemoryGB is het maximum dat de server mag gebruiken)." }
-    # MemoryGB is a limit, not a reservation: the host only needs the game's minimum free now.
+    if ($MemoryGB -lt $minMemory) { throw "$($gameProfile.DisplayName) heeft minstens $minMemory GB nodig (MemoryGB is hoe ver het geheugen mag groeien)." }
+    # MemoryGB is how far it may grow, not a reservation: the host only needs the game's minimum free now.
     $required = @{
         MemoryGB = $minMemory
         CpuCores = $gameProfile.MinResources.CpuCores
@@ -217,6 +217,7 @@ function Get-GameServer {
         }
     }
 
+    $javaGames = @(Get-GameProfile | Where-Object { (Get-GsmOptional $_ 'JavaHeap') -or (Get-GsmOptional $_ 'MemoryEnv') } | ForEach-Object Id)
     foreach ($rec in $records | Sort-Object Host, Name) {
         $reachable = $stateByHost.ContainsKey($rec.Host)
         $container = if ($reachable) { $stateByHost[$rec.Host] | Where-Object { $_ -and $_.Container -eq $rec.Container } | Select-Object -First 1 } else { $null }
@@ -230,8 +231,8 @@ function Get-GameServer {
             DesiredState = $rec.DesiredState
             StartedAt    = if ($container) { $container.StartedAt } else { $null }
             LastUpdate   = $rec.LastUpdate
-            # The most memory the server may use (Docker limit); it takes what it needs up to this.
-            MaxMemoryGB  = Get-GsmOptional $rec 'MemoryGB'
+            # Java games: how far the memory may grow (it starts small). Other games: $null, they take what they need.
+            MaxMemoryGB  = if ($rec.Game -in $javaGames) { Get-GsmOptional $rec 'MemoryGB' } else { $null }
             BackupCopyTo = Get-GsmOptional $rec.Backup 'CopyToHost'
             UpdateAvailable = [bool]((Get-GsmOptional $rec 'UpdateCheck') -and $rec.UpdateCheck.Available)
             UpdateCheck  = Get-GsmOptional $rec 'UpdateCheck'

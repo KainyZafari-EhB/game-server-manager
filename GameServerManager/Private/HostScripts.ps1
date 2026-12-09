@@ -91,10 +91,6 @@ $script:HostScript.CreateContainer = {
     foreach ($p in $Spec.Ports) { $a += @('-p', $p) }
     foreach ($k in $Spec.Environment.Keys) { $a += @('-e', ($k + '=' + $Spec.Environment[$k])) }
     foreach ($k in $Spec.Labels.Keys) { $a += @('--label', ($k + '=' + $Spec.Labels[$k])) }
-    # Hard memory limit: the server can never use more (no swap on top of it either).
-    if ($Spec.ContainsKey('MemoryLimitMB') -and $Spec.MemoryLimitMB) {
-        $a += @('--memory', ([string]$Spec.MemoryLimitMB + 'm'), '--memory-swap', ([string]$Spec.MemoryLimitMB + 'm'))
-    }
     if ($Spec.Entrypoint) { $a += @('--entrypoint', $Spec.Entrypoint) }
     $a += $Spec.Image
     if ($Spec.Command) { $a += @($Spec.Command) }
@@ -107,14 +103,6 @@ $script:HostScript.CreateContainer = {
         $null = & docker tag $Spec.Image $Spec.KeepAs 2>&1
     }
     "$out".Trim()
-}
-
-# Changes the memory limit of an existing container, also while it runs (no restart needed).
-$script:HostScript.SetMemoryLimit = {
-    param([string]$Container, [int]$LimitMB)
-    $m = [string]$LimitMB + 'm'
-    $out = & docker update --memory $m --memory-swap $m $Container 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "Geheugenlimiet instellen mislukt: $(($out | Out-String).Trim())" }
 }
 
 $script:HostScript.StartContainer = {

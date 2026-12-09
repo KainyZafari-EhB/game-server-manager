@@ -25,8 +25,8 @@
         JVM_XX_OPTS = '-XX:+UseG1GC -XX:G1PeriodicGCInterval=60000 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30'
     }
 
-    # The server's memory (MemoryGB) is a hard limit. Java starts with a small heap (INIT_MEMORY) and
-    # grows it when needed (MAX_MEMORY), leaving room under the limit for Java itself.
+    # Java starts with a small heap (INIT_MEMORY) and grows it when needed, up to the server's
+    # MemoryGB (MAX_MEMORY). Java always needs such a maximum; without one it takes a quarter of the RAM.
     JavaHeap     = @{ MaxEnv = 'MAX_MEMORY'; InitEnv = 'INIT_MEMORY' }
 
     # Minecraft has no join password; the whitelist below decides who may join.
@@ -49,7 +49,7 @@
     }
 
     MinResources = @{ MemoryGB = 2; CpuCores = 1; DiskGB = 5 }
-    # Default limit for a new server: the most memory it may use (it takes what it needs up to this).
+    # Default for a new server: the most memory Java may grow to (it starts small).
     RecommendedMemoryGB = 4
 
     # What a backup contains (relative to DataPath): the worlds and the config files.

@@ -20,8 +20,7 @@ Describe 'New-GsmContainerSpec' {
         $spec.Image | Should -Be 'itzg/minecraft-server:latest'
         $spec.Pull | Should -BeTrue
         $spec.Ports | Should -Be @('25570:25565/tcp')
-        $spec.MemoryLimitMB | Should -Be 3072
-        $spec.Environment.MAX_MEMORY | Should -Be '2304M'
+        $spec.Environment.MAX_MEMORY | Should -Be '3072M'
         $spec.Labels.'gsm.game' | Should -Be 'minecraft-java'
         $spec.Volume | Should -Be 'gsm-mc-data'
         $spec.KeepAs | Should -Be 'gsm-image/mc:current'   # keeps the image on the host, for a rollback

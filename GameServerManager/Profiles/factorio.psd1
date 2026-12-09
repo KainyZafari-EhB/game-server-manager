@@ -22,8 +22,6 @@
     PasswordEnv  = $null
 
     MinResources = @{ MemoryGB = 1; CpuCores = 1; DiskGB = 2 }
-    # Default limit for a new server: the most memory it may use (it takes what it needs up to this).
-    RecommendedMemoryGB = 2
 
     # The map (saves), the settings including the RCON password (config) and the mods.
     BackupPaths  = @('saves', 'config', 'mods')

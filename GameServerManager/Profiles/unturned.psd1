@@ -65,8 +65,6 @@
     Query        = @{ Protocol = 'A2S'; Port = 'game' }
 
     MinResources = @{ MemoryGB = 2; CpuCores = 1; DiskGB = 6 }
-    # Default limit for a new server: the most memory it may use (it takes what it needs up to this).
-    RecommendedMemoryGB = 4
 
     # Servers/Default/ holds the world (Level), players and config (Commands.dat).
     BackupPaths  = @('Servers')

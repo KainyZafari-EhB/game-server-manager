@@ -181,8 +181,8 @@ $hostHtml</section>
 
 <details class="advanced"><summary>Geavanceerde instellingen <span class="hint">(niet nodig: de standaardwaarden werken)</span></summary>
 <div class="grid">
-<div><label for="memory">Maximaal geheugen in GB</label><input id="memory" name="memory" type="number" min="1" max="256" placeholder="aanbevolen voor de game">
-<div class="hint">De server neemt alleen wat hij nodig heeft, tot dit maximum. Leeg: Minecraft en Unturned 4 GB, Factorio 2 GB. Later te wijzigen.</div></div>
+<div><label for="memory">Maximaal geheugen in GB (Minecraft)</label><input id="memory" name="memory" type="number" min="1" max="256" placeholder="4">
+<div class="hint">Minecraft start klein en groeit tot dit maximum als het nodig is. Leeg: 4 GB. Andere games nemen zelf wat ze nodig hebben. Later te wijzigen.</div></div>
 <div><label for="port">Poort</label><input id="port" name="port" type="number" min="1" max="65535" placeholder="automatisch">
 <div class="hint" id="portHint"></div></div>
 <div><label for="autosave">Automatisch opslaan, elke ... minuten</label><input id="autosave" name="autosave" type="number" min="0" value="15">
@@ -373,7 +373,7 @@ form.addEventListener('input', update); form.addEventListener('change', update);
         if ($hours -notin 1, 6, 24, 168) { $hours = 24 }
         $memProfile = Get-GameProfile -Id $s.Game
         $javaGame = [bool]((Get-GsmWebProperty $memProfile 'JavaHeap') -or (Get-GsmWebProperty $memProfile 'MemoryEnv'))
-        $memArgs = @{ MaxMemoryGB = [int]$s.MaxMemoryGB; MinMemoryGB = [int]$memProfile.MinResources.MemoryGB; RestartNeeded = ($javaGame -and $s.Status -in 'Running', 'Recovered', 'Unresponsive', 'Starting', 'NotReady') }
+        $memArgs = @{ MaxMemoryGB = $(if ($javaGame) { [int]$s.MaxMemoryGB } else { 0 }); MinMemoryGB = [int]$memProfile.MinResources.MemoryGB; RestartNeeded = ($javaGame -and $s.Status -in 'Running', 'Recovered', 'Unresponsive', 'Starting', 'NotReady') }
         $usageHtml = try { Get-GsmUsageHtml -Name $name -Samples @(Get-GameServerUsage -Name $name -Hours $hours) -Hours $hours @memArgs } catch { "<section><h2>Gebruik</h2><div class=`"flash error`">$(E $_.Exception.Message)</div></section>" }
         $logs = @(Get-GsmLog -Server $name -Since (Get-Date).AddDays(-2) -First 6)
         $lrows = foreach ($l in $logs) {

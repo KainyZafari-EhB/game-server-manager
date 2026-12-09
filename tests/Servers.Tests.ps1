@@ -62,9 +62,9 @@ Describe 'New-GameServer' {
         Get-FakeCall | Should -Contain 'create'
         $spec = Get-FakeSpec
         $spec.Environment.EULA | Should -Be 'TRUE'
-        # No -MemoryGB: the recommended limit, 4 GB; Java may grow to 3 GB of it.
-        $spec.MemoryLimitMB | Should -Be 4096
-        $spec.Environment.MAX_MEMORY | Should -Be '3072M'
+        # No -MemoryGB: the recommended 4 GB that Java may grow to, starting at 1 GB.
+        $spec.Environment.MAX_MEMORY | Should -Be '4096M'
+        $spec.Environment.INIT_MEMORY | Should -Be '1024M'
         (Get-GameServer -Name survival).MaxMemoryGB | Should -Be 4
         $spec.Labels.'gsm.server' | Should -Be 'survival'
     }

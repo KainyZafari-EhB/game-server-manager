@@ -885,7 +885,7 @@ function Get-GsmUsageHtml {
 <form method="post" action="/servers/$n/memory" class="memory-form"$confirm>$(Get-GsmCsrfFieldHtml)
 <label for="maxMemory">Maximaal geheugen (GB)</label>
 <div class="memory-row"><input id="maxMemory" name="maxMemory" type="number" min="$MinMemoryGB" max="256" step="1" value="$MaxMemoryGB" required>$button</div>
-<div class="hint">${inUse}De server neemt alleen wat hij nodig heeft, tot dit maximum, en kan nooit meer gebruiken. Minimum voor deze game: $MinMemoryGB GB.</div>
+<div class="hint">${inUse}De server start klein en groeit tot dit maximum als het nodig is; als het rustig is, geeft hij geheugen terug. Heeft hij meer nodig, dan krijg je lag: zet het maximum dan hoger. Minimum: $MinMemoryGB GB.</div>
 </form>
 "@
     }
