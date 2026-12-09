@@ -355,6 +355,18 @@ $script:HostScript.SetConfigLine = {
 # Recent output of a server (its console log), for the live view. Lines start with Docker's own
 # timestamp ("2026-12-09T10:00:00.123456789Z text"), so the caller can ask only for newer lines.
 # Since: a Docker timestamp ('' = from the start); Tail: at most this many lines.
+# New output lines of several containers in one call (the monitor looks for warnings in them).
+# Items: Container, Since (Docker timestamp, inclusive; empty = from the end), Tail (at most).
+$script:HostScript.OutputSince = {
+    param([object[]]$Items)
+    foreach ($i in $Items) {
+        $a = @('logs', '--timestamps', '--tail', [string]$i.Tail)
+        if ($i.Since) { $a += @('--since', [string]$i.Since) }
+        $out = & docker @a $i.Container 2>&1
+        [pscustomobject]@{ Container = $i.Container; Ok = ($LASTEXITCODE -eq 0); Lines = @($out | ForEach-Object { [string]$_ }) }
+    }
+}
+
 $script:HostScript.Output = {
     param([string]$Container, [string]$Since, [int]$Tail)
     $a = @('logs', '--timestamps', '--tail', "$Tail")

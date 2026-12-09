@@ -6,6 +6,13 @@
     # Shown in the web interface when choosing a game.
     Description  = 'Gratis zombie-overlevingsspel op Steam. Spelers hebben Unturned via Steam nodig.'
     JoinHint     = 'Spelers kiezen Play, dan Connect. Op hetzelfde netwerk vullen ze het adres en de poort hieronder in (op de pc van de server zelf: 127.0.0.1); via internet de Server Code (daarvoor is een Steam login token nodig).'
+    # Lines the server prints that the monitor turns into log entries. Not every WARNING/ERROR:
+    # Unturned prints hundreds of harmless ones (shaders, memory statistics) on a server without a GPU.
+    OutputAlerts = @(
+        @{ Id = 'exception'; Level = 'WARNING'; Pattern = '(?i)\b\w*Exception\b'; Message = 'De server meldt een fout in het spel (exception)' }
+        @{ Id = 'memory'; Level = 'ERROR'; Pattern = '(?i)out of memory'; Message = 'De server heeft geen geheugen meer' }
+    )
+
     # Step-by-step guide for friends outside the home network: docs/<file>, also a help page.
     InternetGuide = 'unturned-internet.md'
     Image        = 'ich777/steamcmd:unturned'

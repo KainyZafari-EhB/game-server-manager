@@ -10,6 +10,8 @@ function Invoke-GameServerMonitor {
         - games with a Steam query (Unturned): a ready server is also asked for its players;
           no answer several rounds in a row = Unresponsive, and later a restart (Query in settings.json)
         - status changes (missing, not ready, recovered) are logged once, not every round
+        - warnings the game server prints itself (profile OutputAlerts, e.g. Minecraft's
+          "Can't keep up!") become log entries: each kind at most once per OutputAlerts.RepeatMinutes
         Meant to be called periodically (Start-GsmScheduler or the web interface).
     #>
     [CmdletBinding(SupportsShouldProcess)]
@@ -81,6 +83,49 @@ function Invoke-GameServerMonitor {
             foreach ($line in @($r.Output)) {
                 $st = if ($line) { ConvertFrom-GsmDockerStat -Line $line } else { $null }
                 if ($st) { $statOf["$($r.Host)/$($st.Container)"] = $st }
+            }
+        }
+    }
+
+    # Warnings the game server printed since the last round (profile OutputAlerts), e.g. Minecraft's
+    # "Can't keep up!": one docker logs call per host for all its running servers, in parallel.
+    $alertSettings = $settings['OutputAlerts']
+    if ($alertSettings -and (Get-GsmOptional $alertSettings 'Enabled')) {
+        $watch = @($records | Where-Object {
+            $stateOf[$_.Name] -and $stateOf[$_.Name].Running -and $profiles.ContainsKey($_.Game) -and @(Get-GsmOptional $profiles[$_.Game] 'OutputAlerts').Count
+        })
+        $outputMap = @{}
+        foreach ($g in @($watch | Group-Object Host)) {
+            $items = foreach ($rec in $g.Group) {
+                # First round after a start: from the start of this run, not the whole history.
+                $since = if ($rec.OutputReadUntil) { $rec.OutputReadUntil } else { $stateOf[$rec.Name].StartedAt }
+                @{ Container = $rec.Container; Since = "$since"; Tail = 1000 }
+            }
+            $outputMap[$g.Name] = @(, [object[]]@($items))
+        }
+        if ($outputMap.Count) {
+            $outputHosts = @($knownHosts | Where-Object { $outputMap.ContainsKey($_.Name) })
+            foreach ($r in Invoke-GsmOnHost -GsmHost $outputHosts -ScriptBlock $script:HostScript.OutputSince -ArgumentMap $outputMap) {
+                if (-not $r.Success) { continue }
+                foreach ($o in @($r.Output | Where-Object { $_ -and $_.Ok })) {
+                    $rec = $watch | Where-Object { $_.Host -eq $r.Host -and $_.Container -eq $o.Container } | Select-Object -First 1
+                    if (-not $rec) { continue }
+                    $after = if ($rec.OutputReadUntil) { "$($rec.OutputReadUntil)" } else { $null }
+                    if ($after -and $null -eq (ConvertTo-GsmDockerTime $after)) { $after = $null }
+                    $lines = @(ConvertFrom-GsmOutputLine -Lines @($o.Lines) -After $after)
+                    if (-not $lines.Count) { continue }
+                    $rec.OutputReadUntil = $lines[-1].Stamp
+                    $alerts = @(Find-GsmOutputAlert -Lines $lines -Rules @($profiles[$rec.Game].OutputAlerts))
+                    if (-not $alerts.Count) { continue }
+                    $state = @{}
+                    if ($rec.OutputAlerts) { foreach ($p in $rec.OutputAlerts.PSObject.Properties) { $state[$p.Name] = @{ LastLogged = $p.Value.LastLogged; Suppressed = [int]$p.Value.Suppressed } } }
+                    if ($rec.OutputAlerts -is [hashtable]) { $state = $rec.OutputAlerts }
+                    foreach ($a in Select-GsmOutputAlertToLog -Alerts $alerts -State $state -RepeatMinutes ([int](Get-GsmOptional $alertSettings 'RepeatMinutes'))) {
+                        $result = if ($a.Level -eq 'ERROR') { 'Error' } else { 'Warning' }
+                        Write-GsmLog -Level $a.Level -Message (Format-GsmOutputAlertMessage -Server $rec.Name -Alert $a) -HostName $rec.Host -Server $rec.Name -Action 'Output' -Result $result
+                    }
+                    $rec.OutputAlerts = $state
+                }
             }
         }
     }

@@ -19,6 +19,8 @@ $script:NotificationEvents = [ordered]@{
     'Update/Available'     = @{ Title = 'Nieuwe versie beschikbaar'; Color = 0x2563EB }
     'Update/Failed'        = @{ Title = 'Update mislukt'; Color = 0xDC2626 }
     'Update/RolledBack'    = @{ Title = 'Update mislukt, teruggezet'; Color = 0xDC2626 }
+    'Output/Warning'       = @{ Title = 'Waarschuwing van de server'; Color = 0xF59E0B }
+    'Output/Error'         = @{ Title = 'Fout gemeld door de server'; Color = 0xDC2626 }
 }
 
 $script:DiscordWebhookPattern = '^https://(?:(?:ptb|canary)\.)?(?:discord|discordapp)\.com/api/webhooks/\d{5,30}/[A-Za-z0-9_-]{20,120}$'

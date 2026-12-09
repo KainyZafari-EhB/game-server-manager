@@ -7,6 +7,7 @@ function Initialize-GsmTestEnvironment {
     $file = Join-Path (Initialize-GsmConfig) 'settings.json'
     $s = Get-Content $file -Raw | ConvertFrom-Json -AsHashtable
     $s.UpdateCheck = @{ OnStart = $false }
+    $s.OutputAlerts = @{ Enabled = $false; RepeatMinutes = 15 }
     $s | ConvertTo-Json -Depth 6 | Set-Content $file
 }
 

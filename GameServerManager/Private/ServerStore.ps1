@@ -22,6 +22,8 @@ $script:ServerRecordDefaults = [ordered]@{
     Image             = $null
     LastUpdate        = $null
     UpdateCheck       = $null
+    OutputReadUntil   = $null   # Docker timestamp of the last output line the monitor looked at
+    OutputAlerts      = $null   # per kind of warning: LastLogged, Suppressed
     LastQuery         = $null
 }
 

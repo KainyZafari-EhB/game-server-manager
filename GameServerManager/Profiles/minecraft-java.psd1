@@ -64,6 +64,15 @@
         Give    = 'give {0} {1} {2}'
     }
 
+    # Lines the server prints that the monitor turns into log entries (and Discord messages).
+    # The first rule a line matches counts; Ignore leaves known harmless lines out.
+    OutputAlerts = @(
+        @{ Id = 'lag'; Level = 'WARNING'; Pattern = 'Can''t keep up!'
+           Message = 'De server kan het niet bijhouden (overbelast), spelers merken vertraging. Meer geheugen of minder andere programma''s op de computer helpt' }
+        @{ Id = 'error'; Level = 'ERROR'; Pattern = '/(ERROR|FATAL)\]:'; Message = 'De server meldt een fout' }
+        @{ Id = 'warning'; Level = 'WARNING'; Pattern = '/WARN\]:'; Ignore = 'Ambiguity between arguments'; Message = 'De server geeft een waarschuwing' }
+    )
+
     # Buttons in the web interface (Invoke-GameServerAction), sent through rcon-cli. Commands from
     # the server console are always allowed: no cheats setting needed (unlike Unturned).
     # Syntax of Minecraft Java 1.21 (checked on a real server).

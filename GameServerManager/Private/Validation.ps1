@@ -64,6 +64,20 @@ function Test-GsmGameProfile {
         if ("$($steam['SteamCmd'])" -notmatch '^/[A-Za-z0-9._/-]+$') { $problems.Add('Steam.SteamCmd moet een absoluut pad in de container zijn') }
         if ($steam['User'] -and "$($steam['User'])" -notmatch '^[a-z_][a-z0-9_-]{0,31}$') { $problems.Add('Steam.User is geen geldige gebruikersnaam') }
     }
+    $ids = @{}
+    foreach ($rule in @($GameProfile['OutputAlerts'] | Where-Object { $_ })) {
+        if (-not ($rule -is [hashtable])) { $problems.Add('OutputAlerts: elke regel is een hashtable'); continue }
+        if ("$($rule['Id'])" -notmatch '^[a-z0-9-]{1,30}$') { $problems.Add("OutputAlerts: ongeldige Id '$($rule['Id'])'") }
+        elseif ($ids.ContainsKey($rule.Id)) { $problems.Add("OutputAlerts: Id '$($rule.Id)' komt twee keer voor") }
+        else { $ids[$rule.Id] = $true }
+        if ($rule['Level'] -notin 'WARNING', 'ERROR') { $problems.Add("OutputAlerts '$($rule['Id'])': Level moet WARNING of ERROR zijn") }
+        if (-not "$($rule['Message'])".Trim()) { $problems.Add("OutputAlerts '$($rule['Id'])': Message ontbreekt") }
+        foreach ($key in 'Pattern', 'Ignore') {
+            if ($key -eq 'Ignore' -and -not $rule[$key]) { continue }
+            try { [void][regex]::new("$($rule[$key])"); if (-not $rule[$key]) { throw 'leeg' } }
+            catch { $problems.Add("OutputAlerts '$($rule['Id'])': $key is geen geldig patroon") }
+        }
+    }
     if ($GameProfile['MinResources']) {
         foreach ($r in 'MemoryGB', 'CpuCores', 'DiskGB') {
             if (-not $GameProfile.MinResources.ContainsKey($r)) { $problems.Add("MinResources mist '$r'") }
