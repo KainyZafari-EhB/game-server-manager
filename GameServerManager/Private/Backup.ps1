@@ -54,3 +54,35 @@ function Get-GsmBackupPath {
     }
     , [string[]]@('.')   # whole data volume
 }
+
+function Copy-GsmBackupFile {
+    <#
+    .SYNOPSIS
+        Copies one back-up file of a server from one host's back-up volume to another's, in chunks
+        through the control node, and checks it with SHA-256 on arrival.
+    .OUTPUTS
+        SizeBytes and Sha256 of the copy.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Server,
+        [Parameter(Mandatory)][string]$FileName,
+        [Parameter(Mandatory)][string]$FromHost,
+        [Parameter(Mandatory)][string]$ToHost,
+        [ValidateRange(1, 64)][int]$ChunkMB = 8
+    )
+    if (-not (Test-GsmBackupFileName $FileName)) { throw "Ongeldige back-upnaam '$FileName'." }
+    if ($FromHost -eq $ToHost) { throw "Bron en bestemming zijn dezelfde host ('$ToHost')." }
+    $cfg = (Get-GsmSetting).Backup
+    $source = Get-GsmHost -Name $FromHost
+    $target = Get-GsmHost -Name $ToHost
+    $info = Invoke-GsmOnSingleHost -GsmHost $source -ScriptBlock $script:HostScript.BackupInfo -ArgumentList $cfg.Volume, $Server, $FileName, $cfg.HelperImage
+    $chunks = [math]::Max(1, [math]::Ceiling($info.SizeBytes / ($ChunkMB * 1MB)))
+    for ($i = 0; $i -lt $chunks; $i++) {
+        Write-Progress -Activity "Back-up $FileName naar $ToHost" -Status "Deel $($i + 1) van $chunks" -PercentComplete (100 * $i / $chunks)
+        $data = Invoke-GsmOnSingleHost -GsmHost $source -ScriptBlock $script:HostScript.BackupReadChunk -ArgumentList $cfg.Volume, $Server, $FileName, $i, $ChunkMB, $cfg.HelperImage
+        Invoke-GsmOnSingleHost -GsmHost $target -ScriptBlock $script:HostScript.BackupWriteChunk -ArgumentList $cfg.Volume, $Server, $FileName, "$data", ($i -eq 0), $cfg.HelperImage | Out-Null
+    }
+    Write-Progress -Activity "Back-up $FileName naar $ToHost" -Completed
+    Invoke-GsmOnSingleHost -GsmHost $target -ScriptBlock $script:HostScript.BackupCommit -ArgumentList $cfg.Volume, $Server, $FileName, $info.Sha256, $cfg.HelperImage | Out-Null
+    $info
+}

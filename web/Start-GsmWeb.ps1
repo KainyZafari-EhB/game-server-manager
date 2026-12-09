@@ -352,6 +352,12 @@ form.addEventListener('input', update); form.addEventListener('change', update);
             "<tr><td data-label=`"Gemaakt`">$(E $b.CreatedAt.ToString('yyyy-MM-dd HH:mm:ss'))</td><td data-label=`"Soort`">$(E $b.Label)</td><td data-label=`"Grootte`">$(E $b.SizeMB) MB</td><td>$restore</td></tr>"
         }
         if (-not $brows) { $brows = '<tr><td colspan="4" class="muted">Nog geen back-ups.</td></tr>' }
+        $otherHosts = @(Get-GsmHost | Where-Object Name -ne $s.Host | ForEach-Object Name)
+        $copies = @(); $copiesError = $null
+        if ($s.BackupCopyTo) {
+            try { $copies = @(Get-GameServerBackup -Name $name -HostName $s.BackupCopyTo) } catch { $copiesError = $_.Exception.Message }
+        }
+        $copyHtml = Get-GsmBackupCopyHtml -Name $name -OtherHosts $otherHosts -CopyTo $s.BackupCopyTo -Copies $copies -CopiesError $copiesError
         $hours = [int]"0$($WebEvent.Query['hours'])"
         if ($hours -notin 1, 6, 24, 168) { $hours = 24 }
         $usageHtml = try { Get-GsmUsageHtml -Name $name -Samples @(Get-GameServerUsage -Name $name -Hours $hours) -Hours $hours } catch { "<section><h2>Gebruik</h2><div class=`"flash error`">$(E $_.Exception.Message)</div></section>" }
@@ -374,7 +380,8 @@ $usageHtml
 $(Get-GsmUpdateHtml -Name $name -Image (Get-GameProfile -Id $s.Game).Image -LastUpdate $s.LastUpdate)
 <section><h2>Back-ups</h2>
 <p class="hint">Een back-up is een kopie van de wereld. Ging er iets mis (iets kapot, verkeerd veranderd)? Klik dan bij een back-up op <b>Herstellen</b> om terug te gaan naar dat moment. Er wordt automatisch een back-up gemaakt; met de knop <b>Back-up</b> bovenaan maak je er zelf een.</p>
-<table class="cards"><thead><tr><th>Gemaakt</th><th>Soort</th><th>Grootte</th><th></th></tr></thead><tbody>$($brows -join '')</tbody></table></section>
+<table class="cards"><thead><tr><th>Gemaakt</th><th>Soort</th><th>Grootte</th><th></th></tr></thead><tbody>$($brows -join '')</tbody></table>
+$copyHtml</section>
 <details class="advanced" id="console"><summary>Console <span class="hint">(voor gevorderden: live output van de server en commando's sturen)</span></summary>
 $(Get-GsmLiveOutputHtml -Name $name)
 <form method="post" action="/servers/$n/console">$(Get-GsmCsrfFieldHtml)<label for="command">Commando</label>
@@ -467,10 +474,32 @@ $(Get-GsmLiveOutputHtml -Name $name)
         Initialize-GsmWebRequest
         $name = $WebEvent.Parameters['name']
         $backup = "$($WebEvent.Data['backup'])"
+        $fromHost = "$($WebEvent.Data['fromHost'])"
         Invoke-GsmWebAction -Success "Server '$name' hersteld naar $backup (er is eerst een veiligheidsback-up gemaakt)." -ScriptBlock {
-            Restore-GameServer -Name $name -Backup $backup -Confirm:$false | Out-Null
+            if ($fromHost) { Restore-GameServer -Name $name -Backup $backup -FromHost $fromHost -Confirm:$false | Out-Null }
+            else { Restore-GameServer -Name $name -Backup $backup -Confirm:$false | Out-Null }
         } | Out-Null
         Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))"
+    }
+
+    Add-PodeRoute -Method Post -Path '/servers/:name/backup-copy' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $name = $WebEvent.Parameters['name']
+        $copyTo = "$($WebEvent.Data['copyTo'])"
+        $msg = if ($copyTo) { "Elke back-up van '$name' gaat nu ook naar '$copyTo'." } else { "Back-ups van '$name' worden niet meer gekopieerd." }
+        Invoke-GsmWebAction -Success $msg -ScriptBlock { Set-GameServerBackup -Name $name -CopyToHost $copyTo -Confirm:$false | Out-Null } | Out-Null
+        Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))#kopie"
+    }
+
+    Add-PodeRoute -Method Post -Path '/servers/:name/backup-copy-now' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $name = $WebEvent.Parameters['name']
+        $to = (Get-GameServer -Name $name).BackupCopyTo
+        Invoke-GsmWebAction -Success "Nieuwste back-up van '$name' gekopieerd naar '$to' (controlegetal klopt)." -ScriptBlock {
+            if (-not $to) { throw 'Kies eerst een host voor de kopie.' }
+            Copy-GameServerBackup -Name $name -DestinationHost $to -Confirm:$false | Out-Null
+        } | Out-Null
+        Move-PodeResponseUrl -Url "/servers/$([uri]::EscapeDataString($name))#kopie"
     }
 
     Add-PodeRoute -Method Post -Path '/servers/:name/remove' -Authentication Login -ScriptBlock {

@@ -22,7 +22,7 @@
         # Updates
         'Update-GameServer'
         # Backups
-        'Backup-GameServer', 'Get-GameServerBackup', 'Restore-GameServer'
+        'Backup-GameServer', 'Get-GameServerBackup', 'Restore-GameServer', 'Copy-GameServerBackup', 'Set-GameServerBackup'
         # Monitoring
         'Invoke-GameServerMonitor', 'Invoke-GsmScheduledTask', 'Start-GsmScheduler'
         # Reports and notifications

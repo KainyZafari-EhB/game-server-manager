@@ -433,3 +433,49 @@ $script:HostScript.TagImage = {
     $out = & docker tag $Source $Target 2>&1
     if ($LASTEXITCODE -ne 0) { throw "docker tag mislukt: $(($out | Out-String).Trim())" }
 }
+
+# --- Back-ups to another host -------------------------------------------------------
+# A back-up travels in chunks through the control node (base64 text over Remoting): the hosts
+# need nothing but Docker, and do not have to reach each other. The receiving host checks the
+# SHA-256 before the file gets its real name.
+
+# "<size in bytes> <sha256>" of a back-up file; exit 4 = not found.
+$script:HostScript.BackupInfo = {
+    param([string]$BackupVolume, [string]$Server, [string]$FileName, [string]$HelperImage)
+    $sh = 'f=/backups/$S/$F; [ -f $f ] || exit 4; set -- $(sha256sum $f); echo $(stat -c %s $f) $1'
+    $out = & docker run --rm -v ($BackupVolume + ':/backups:ro') -e ('S=' + $Server) -e ('F=' + $FileName) $HelperImage sh -c $sh 2>&1
+    if ($LASTEXITCODE -eq 4) { throw "Back-up '$FileName' niet gevonden op deze host." }
+    if ($LASTEXITCODE -ne 0) { throw "Back-up lezen mislukt: $(($out | Out-String).Trim())" }
+    $size, $hash = "$(@($out)[-1])".Trim() -split ' ', 2
+    [pscustomobject]@{ SizeBytes = [long]$size; Sha256 = $hash }
+}
+
+# One chunk (Index, ChunkMB mebibytes) of a back-up file, as base64 text.
+$script:HostScript.BackupReadChunk = {
+    param([string]$BackupVolume, [string]$Server, [string]$FileName, [int]$Index, [int]$ChunkMB, [string]$HelperImage)
+    $sh = 'dd if=/backups/$S/$F bs=1048576 skip=$SKIP count=$COUNT 2>/dev/null | base64 -w 0'
+    $out = & docker run --rm -v ($BackupVolume + ':/backups:ro') -e ('S=' + $Server) -e ('F=' + $FileName) `
+        -e ('SKIP=' + ($Index * $ChunkMB)) -e ('COUNT=' + $ChunkMB) $HelperImage sh -c $sh 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Back-up lezen mislukt: $(($out | Out-String).Trim())" }
+    ($out | ForEach-Object { "$_" }) -join ''
+}
+
+# Appends a base64 chunk to <file>.part (First = start a new file). The chunk goes in through
+# stdin, because it is far too big for a command-line argument.
+$script:HostScript.BackupWriteChunk = {
+    param([string]$BackupVolume, [string]$Server, [string]$FileName, [string]$Data, [bool]$First, [string]$HelperImage)
+    $firstFlag = '0'
+    if ($First) { $firstFlag = '1' }
+    $sh = 'mkdir -p /backups/$S && if [ $FIRST = 1 ]; then : > /backups/$S/$F.part; fi; tr -d \\r\\n | base64 -d >> /backups/$S/$F.part'
+    $out = $Data | & docker run -i --rm -v ($BackupVolume + ':/backups') -e ('S=' + $Server) -e ('F=' + $FileName) -e ('FIRST=' + $firstFlag) $HelperImage sh -c $sh 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Back-up schrijven mislukt: $(($out | Out-String).Trim())" }
+}
+
+# Gives <file>.part its real name when its SHA-256 matches; otherwise removes it (exit 5).
+$script:HostScript.BackupCommit = {
+    param([string]$BackupVolume, [string]$Server, [string]$FileName, [string]$Sha256, [string]$HelperImage)
+    $sh = 'p=/backups/$S/$F.part; [ -f $p ] || exit 4; set -- $(sha256sum $p); if [ $1 != $H ]; then rm -f $p; exit 5; fi; mv $p /backups/$S/$F'
+    $out = & docker run --rm -v ($BackupVolume + ':/backups') -e ('S=' + $Server) -e ('F=' + $FileName) -e ('H=' + $Sha256) $HelperImage sh -c $sh 2>&1
+    if ($LASTEXITCODE -eq 5) { throw 'De kopie is beschadigd (controlegetal klopt niet) en is verwijderd.' }
+    if ($LASTEXITCODE -ne 0) { throw "Back-up afronden mislukt: $(($out | Out-String).Trim())" }
+}

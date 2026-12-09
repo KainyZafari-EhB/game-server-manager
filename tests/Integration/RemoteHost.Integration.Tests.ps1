@@ -66,3 +66,44 @@ Describe 'Second host over SSH' -Tag 'Integration' -Skip:(-not $dockerOk) {
         & docker exec $hostContainer docker ps -a --format '{{.Names}}' | Should -Not -Contain "gsm-$name"
     }
 }
+
+Describe 'Back-ups copied to the second host' -Tag 'Integration' -Skip:(-not $dockerOk) {
+    BeforeAll {
+        # A tiny "game" on the local host, so the test is about the copy, not the game.
+        $script:local = 'it-cpy-' + (Get-Random -Maximum 99999)
+        @"
+@{ Id = 'copytest'; DisplayName = 'Copy test'; Image = 'alpine:3.20'; DataPath = '/data'; ReadyPattern = 'READY'
+   Entrypoint = 'sh'; Command = @('-c', 'trap ''exit 0'' TERM; echo READY; while true; do sleep 1; done')
+   Ports = @(@{ Name = 'game'; ContainerPort = 7777; Protocol = 'tcp'; DefaultHostPort = 28877 })
+   MinResources = @{ MemoryGB = 1; CpuCores = 1; DiskGB = 1 }; StartupTimeoutSeconds = 20 }
+"@ | Set-Content (Join-Path (Initialize-GsmConfig) 'profiles' 'copytest.psd1')
+        New-GameServer -Name $local -Game 'copytest' -HostName 'local' | Out-Null
+        # A world of 20 MB random data: several chunks, and a real check of the SHA-256.
+        & docker exec "gsm-$local" sh -c 'head -c 20000000 /dev/urandom > /data/world.bin; echo mijn-wereld > /data/world.txt'
+        $script:worldHash = (& docker exec "gsm-$local" sha256sum /data/world.bin).Split(' ')[0]
+    }
+    AfterAll {
+        if (Get-GameServer | Where-Object Name -eq $local) { Remove-GameServer -Name $local -RemoveBackups -Confirm:$false }
+    }
+    It 'copies every back-up to the second host once it is set' {
+        Set-GameServerBackup -Name $local -CopyToHost 'remote1' -Confirm:$false | Out-Null
+        $b = Backup-GameServer -Name $local -Confirm:$false
+        $copy = Get-GameServerBackup -Name $local -HostName 'remote1'
+        $copy.Name | Should -Be $b.Name
+        $copy.SizeMB | Should -Be $b.SizeMB
+        & docker exec $hostContainer docker volume ls -q | Should -Contain 'gsm-backups'
+    }
+    It 'gets the world back from the copy after the local back-ups are lost' {
+        $name = (Get-GameServerBackup -Name $local -HostName 'remote1').Name
+        & docker run --rm -v gsm-backups:/b alpine:3.20 rm -rf "/b/$local"
+        & docker exec "gsm-$local" sh -c 'rm -f /data/world.bin /data/world.txt'
+        Get-GameServerBackup -Name $local | Should -BeNullOrEmpty
+        Restore-GameServer -Name $local -Backup $name -FromHost 'remote1' -Confirm:$false | Out-Null
+        (& docker exec "gsm-$local" sha256sum /data/world.bin).Split(' ')[0] | Should -Be $worldHash
+        & docker exec "gsm-$local" cat /data/world.txt | Should -Be 'mijn-wereld'
+    }
+    It 'removing the server also removes its copies' {
+        Remove-GameServer -Name $local -RemoveBackups -Confirm:$false
+        & docker exec $hostContainer docker run --rm -v gsm-backups:/b alpine:3.20 ls /b | Should -Not -Contain $local
+    }
+}

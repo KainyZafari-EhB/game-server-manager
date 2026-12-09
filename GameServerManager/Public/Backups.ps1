@@ -1,4 +1,4 @@
-function Backup-GameServer {
+﻿function Backup-GameServer {
     <#
     .SYNOPSIS
         Backs up a server's world and config to the backup volume on its host.
@@ -98,8 +98,110 @@ function Backup-GameServer {
                 }
             }
 
+            # A copy on another host, if the server has one set (only regular back-ups, not the
+            # safety ones before a restore or update). A failed copy does not undo the back-up.
+            $copyTo = Get-GsmOptional $rec.Backup 'CopyToHost'
+            if ($copyTo -and -not $NoPrune) {
+                try { Copy-GameServerBackup -Name $n -Backup $file -DestinationHost $copyTo -Confirm:$false | Out-Null }
+                catch { Write-Debug "Kopie mislukt (al gelogd): $($_.Exception.Message)" }
+            }
+
             Get-GameServerBackup -Name $n | Where-Object Name -eq $file
         }
+    }
+}
+
+function Copy-GameServerBackup {
+    <#
+    .SYNOPSIS
+        Copies a back-up of a server to another host, so the world survives when the server's
+        own computer breaks.
+    .DESCRIPTION
+        The file travels in chunks through this computer (the hosts do not need to reach each
+        other, only Docker) and is checked with SHA-256 on arrival; a damaged copy is deleted.
+        Without -Backup the newest back-up is copied. On the destination, back-ups beyond the
+        server's retention are cleaned up. Automatic: Set-GameServerBackup -CopyToHost.
+    .EXAMPLE
+        Copy-GameServerBackup survival -DestinationHost pc-jan
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory, Position = 0, ValueFromPipelineByPropertyName)][string]$Name,
+        [Parameter(Mandatory)][string]$DestinationHost,
+        [string]$Backup
+    )
+    process {
+        $rec = Get-GsmServerRecord -Name $Name
+        if (-not $rec) { throw "Onbekende server '$Name'." }
+        $null = Get-GsmHost -Name $DestinationHost   # throws when unknown
+        if ($DestinationHost -eq $rec.Host) { throw "Server '$Name' staat al op '$DestinationHost'; kies een andere host." }
+        $all = @(Get-GameServerBackup -Name $Name)
+        if (-not $Backup) {
+            if (-not $all) { throw "Server '$Name' heeft nog geen back-ups." }
+            $Backup = $all[0].Name
+        }
+        elseif ($Backup -notin @($all | ForEach-Object Name)) { throw "Back-up '$Backup' bestaat niet voor server '$Name'." }
+        if (-not $PSCmdlet.ShouldProcess($Name, "Back-up '$Backup' kopiëren naar '$DestinationHost'")) { return }
+
+        $log = @{ HostName = $rec.Host; Server = $Name; Action = 'CopyBackup' }
+        try { $info = Copy-GsmBackupFile -Server $Name -FileName $Backup -FromHost $rec.Host -ToHost $DestinationHost }
+        catch {
+            Write-GsmLog -Level ERROR -Message "Back-up '$Backup' kopiëren naar '$DestinationHost' mislukt: $($_.Exception.Message)" @log -Result 'Failed'
+            throw
+        }
+        Write-GsmLog -Message "Back-up '$Backup' gekopieerd naar '$DestinationHost' ($([math]::Round($info.SizeBytes / 1MB, 2)) MB, controlegetal klopt)" @log -Result 'Success'
+
+        $cfg = (Get-GsmSetting).Backup
+        $copies = @(Get-GameServerBackup -Name $Name -HostName $DestinationHost)
+        $old = Select-GsmBackupToPrune -Backups $copies -Retention $rec.Backup.Retention
+        if ($old) {
+            try {
+                Invoke-GsmOnSingleHost -GsmHost (Get-GsmHost -Name $DestinationHost) -ScriptBlock $script:HostScript.BackupDelete `
+                    -ArgumentList $cfg.Volume, $Name, ([string[]]@($old.Name)), $false, $cfg.HelperImage | Out-Null
+            }
+            catch { Write-GsmLog -Level WARNING -Message "Oude kopieën op '$DestinationHost' opruimen mislukt: $($_.Exception.Message)" @log -Result 'Failed' }
+        }
+        $copies | Where-Object Name -eq $Backup
+    }
+}
+
+function Set-GameServerBackup {
+    <#
+    .SYNOPSIS
+        Changes a server's back-up settings: how often, how many to keep, and whether every
+        back-up is also copied to another host.
+    .EXAMPLE
+        Set-GameServerBackup survival -CopyToHost pc-jan
+    .EXAMPLE
+        Set-GameServerBackup survival -IntervalMinutes 120 -Retention 10 -CopyToHost ''
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory, Position = 0, ValueFromPipelineByPropertyName)][string]$Name,
+        [ValidateRange(0, 10080)][int]$IntervalMinutes,
+        [ValidateRange(1, 100)][int]$Retention,
+        # Another host that gets a copy of every back-up; '' turns it off.
+        [AllowEmptyString()][string]$CopyToHost
+    )
+    process {
+        $rec = Get-GsmServerRecord -Name $Name
+        if (-not $rec) { throw "Onbekende server '$Name'." }
+        $b = [ordered]@{ IntervalMinutes = [int]$rec.Backup.IntervalMinutes; Retention = [int]$rec.Backup.Retention; CopyToHost = Get-GsmOptional $rec.Backup 'CopyToHost' }
+        if ($PSBoundParameters.ContainsKey('IntervalMinutes')) { $b.IntervalMinutes = $IntervalMinutes }
+        if ($PSBoundParameters.ContainsKey('Retention')) { $b.Retention = $Retention }
+        if ($PSBoundParameters.ContainsKey('CopyToHost')) {
+            if ($CopyToHost) {
+                $null = Get-GsmHost -Name $CopyToHost
+                if ($CopyToHost -eq $rec.Host) { throw "Een kopie op dezelfde host ('$CopyToHost') helpt niet als die computer stuk gaat; kies een andere host." }
+            }
+            $b.CopyToHost = if ($CopyToHost) { $CopyToHost } else { $null }
+        }
+        if (-not $PSCmdlet.ShouldProcess($Name, 'Back-up-instellingen aanpassen')) { return }
+        $rec.Backup = $b
+        Save-GsmServerRecord -Record $rec
+        $copyText = if ($b.CopyToHost) { ", kopie naar '$($b.CopyToHost)'" } else { ', geen kopie' }
+        Write-GsmLog -Message "Back-ups van '$Name': elke $($b.IntervalMinutes) min, $($b.Retention) bewaren$copyText" -HostName $rec.Host -Server $Name -Action 'SetBackup' -Result 'Success'
+        [pscustomobject]$b
     }
 }
 
@@ -107,16 +209,27 @@ function Get-GameServerBackup {
     <#
     .SYNOPSIS
         Lists a server's backups, newest first.
+    .DESCRIPTION
+        Without -HostName: the back-ups on the server's own host. With -HostName: the copies
+        on another host (Copy-GameServerBackup, or Set-GameServerBackup -CopyToHost).
+    .EXAMPLE
+        Get-GameServerBackup survival
+    .EXAMPLE
+        Get-GameServerBackup survival -HostName pc-jan
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory, ValueFromPipelineByPropertyName)][string]$Name)
+    param(
+        [Parameter(Mandatory, ValueFromPipelineByPropertyName)][string]$Name,
+        [string]$HostName
+    )
     process {
         $rec = Get-GsmServerRecord -Name $Name
         if (-not $rec) { throw "Onbekende server '$Name'." }
+        $where = if ($HostName) { $HostName } else { $rec.Host }
         $cfg = (Get-GsmSetting).Backup
-        $lines = Invoke-GsmOnSingleHost -GsmHost (Get-GsmHost -Name $rec.Host) -ScriptBlock $script:HostScript.BackupList `
+        $lines = Invoke-GsmOnSingleHost -GsmHost (Get-GsmHost -Name $where) -ScriptBlock $script:HostScript.BackupList `
             -ArgumentList $cfg.Volume, $Name, $cfg.HelperImage
-        ConvertFrom-GsmBackupListing -Server $Name -Lines @($lines)
+        ConvertFrom-GsmBackupListing -Server $Name -Lines @($lines) | ForEach-Object { $_ | Add-Member -NotePropertyName Host -NotePropertyValue $where -PassThru }
     }
 }
 
@@ -128,20 +241,35 @@ function Restore-GameServer {
         Stops the server if it runs, first makes a safety backup ("pre-restore") of the
         current state, replaces the data with the backup, and starts the server again
         if it was running.
+        With -FromHost the back-up is a copy on another host (e.g. the server's own host lost
+        its back-ups): it is copied back to the server's host first.
     .EXAMPLE
         Get-GameServerBackup survival
         Restore-GameServer -Name survival -Backup survival-20261116-120000-scheduled.tar.gz
+    .EXAMPLE
+        Restore-GameServer -Name survival -Backup survival-20261116-120000-scheduled.tar.gz -FromHost pc-jan
     #>
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param(
         [Parameter(Mandatory)][string]$Name,
         [Parameter(Mandatory)][string]$Backup,
+        [string]$FromHost,
         [switch]$NoSafetyBackup
     )
 
     $rec = Get-GsmServerRecord -Name $Name
     if (-not $rec) { throw "Onbekende server '$Name'." }
     if (-not (Test-GsmBackupFileName $Backup)) { throw "Ongeldige back-upnaam '$Backup'." }
+    if ($FromHost -and $FromHost -ne $rec.Host) {
+        if ($Backup -notin @(Get-GameServerBackup -Name $Name -HostName $FromHost | ForEach-Object Name)) {
+            throw "Back-up '$Backup' bestaat niet op host '$FromHost'."
+        }
+        if (-not $PSCmdlet.ShouldProcess($Name, "Back-up '$Backup' van '$FromHost' terughalen naar '$($rec.Host)'")) { return }
+        if ($Backup -notin @(Get-GameServerBackup -Name $Name | ForEach-Object Name)) {
+            Copy-GsmBackupFile -Server $Name -FileName $Backup -FromHost $FromHost -ToHost $rec.Host | Out-Null
+            Write-GsmLog -Message "Back-up '$Backup' teruggehaald van '$FromHost'" -HostName $rec.Host -Server $Name -Action 'CopyBackup' -Result 'Success'
+        }
+    }
     $available = @(Get-GameServerBackup -Name $Name)
     if ($Backup -notin @($available | ForEach-Object Name)) {
         throw "Back-up '$Backup' bestaat niet voor server '$Name'. Gebruik Get-GameServerBackup -Name $Name."

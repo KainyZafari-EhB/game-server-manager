@@ -1,4 +1,4 @@
-# Notifications to Discord (webhook) for things that happen while nobody is watching:
+﻿# Notifications to Discord (webhook) for things that happen while nobody is watching:
 # crashes, restarts, a server that hangs, failed backups. Triggered by Write-GsmLog, so every
 # event that is logged can also be sent, without extra calls in the rest of the module.
 
@@ -11,6 +11,7 @@ $script:NotificationEvents = [ordered]@{
     'Monitor/Missing'      = @{ Title = 'Container ontbreekt'; Color = 0xDC2626 }
     'Monitor/Unknown'      = @{ Title = 'Host niet bereikbaar'; Color = 0xF59E0B }
     'Backup/Failed'        = @{ Title = 'Back-up mislukt'; Color = 0xDC2626 }
+    'CopyBackup/Failed'    = @{ Title = 'Back-up kopiëren naar andere host mislukt'; Color = 0xDC2626 }
     'Autosave/Failed'      = @{ Title = 'Automatisch opslaan mislukt'; Color = 0xDC2626 }
     'Update/Success'       = @{ Title = 'Server bijgewerkt'; Color = 0x16A34A }
     'Update/RolledBack'    = @{ Title = 'Update mislukt, teruggezet'; Color = 0xDC2626 }

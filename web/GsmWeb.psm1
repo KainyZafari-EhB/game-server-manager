@@ -1,4 +1,4 @@
-# HTML helpers for the web interface. No game-server logic here: pages only show what cmdlets return.
+﻿# HTML helpers for the web interface. No game-server logic here: pages only show what cmdlets return.
 
 function E {
     # HTML-encode every value that goes into a page.
@@ -404,6 +404,48 @@ function Get-GsmUpdateHtml {
 <p class="hint">De server draait op <code>$(E $Image)</code>. Bijwerken haalt de nieuwste versie op, maakt eerst een back-up en start de server opnieuw.
 Start de nieuwe versie niet, dan worden de vorige versie en de wereld van voor de update vanzelf teruggezet.</p>
 $last<p>$button</p></section>
+"@
+}
+
+function Get-GsmBackupCopyHtml {
+    <#
+    .SYNOPSIS
+        The "Kopie op een andere computer" part of the back-up section: which host gets a copy of
+        every back-up, a button to copy now, and the copies there (to get one back).
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [string[]]$OtherHosts = @(),
+        [string]$CopyTo,
+        [object[]]$Copies = @(),
+        [string]$CopiesError
+    )
+    $n = [uri]::EscapeDataString($Name)
+    if (-not $OtherHosts) {
+        return '<p class="hint">Een kopie op een andere computer kan pas als er een tweede host is (pagina <b>Hosts</b>).</p>'
+    }
+    $options = '<option value="">Geen kopie</option>' + (($OtherHosts | ForEach-Object {
+        $sel = if ($_ -eq $CopyTo) { ' selected' } else { '' }
+        "<option value=`"$(E $_)`"$sel>$(E $_)</option>"
+    }) -join '')
+    $setting = "<form method=`"post`" action=`"/servers/$n/backup-copy`">$(Get-GsmCsrfFieldHtml)<label for=`"copyTo`">Elke back-up ook bewaren op</label> " +
+        "<select id=`"copyTo`" name=`"copyTo`">$options</select> <button>Opslaan</button></form>"
+    if (-not $CopyTo) {
+        return "<h3>Kopie op een andere computer</h3><p class=`"hint`">Gaat de computer van deze server stuk, dan zijn de back-ups daarop ook weg. Kies een andere host die van elke back-up een kopie bewaart.</p>$setting"
+    }
+    $now = Get-GsmButtonHtml -Action "/servers/$n/backup-copy-now" -Label "Nieuwste back-up nu kopiëren" -Busy 'Kopiëren...'
+    $rows = foreach ($c in $Copies) {
+        $restore = "<form method=`"post`" action=`"/servers/$n/restore`" class=`"inline`" onsubmit=`"return confirm('De huidige wereld wordt vervangen door deze kopie. Doorgaan?')`">$(Get-GsmCsrfFieldHtml)" +
+            "<input type=`"hidden`" name=`"backup`" value=`"$(E $c.Name)`"><input type=`"hidden`" name=`"fromHost`" value=`"$(E $CopyTo)`"><button data-busy=`"Terughalen...`">Terughalen</button></form>"
+        "<tr><td data-label=`"Gemaakt`">$(E $c.CreatedAt.ToString('yyyy-MM-dd HH:mm:ss'))</td><td data-label=`"Soort`">$(E $c.Label)</td><td data-label=`"Grootte`">$(E $c.SizeMB) MB</td><td>$restore</td></tr>"
+    }
+    if ($CopiesError) { $rows = "<tr><td colspan=`"4`" class=`"bad`">Host '$(E $CopyTo)' niet bereikbaar: $(E $CopiesError)</td></tr>" }
+    elseif (-not $rows) { $rows = '<tr><td colspan="4" class="muted">Nog geen kopieën.</td></tr>' }
+    @"
+<h3 id="kopie">Kopie op $(E $CopyTo)</h3>
+<p class="hint">Elke automatische back-up gaat ook naar <b>$(E $CopyTo)</b>. Is deze computer stuk of zijn de back-ups hier weg, haal er dan een terug met <b>Terughalen</b>.</p>
+$setting<p>$now</p>
+<table class="cards"><thead><tr><th>Gemaakt</th><th>Soort</th><th>Grootte</th><th></th></tr></thead><tbody>$($rows -join '')</tbody></table>
 "@
 }
 

@@ -321,3 +321,24 @@ Describe 'Update section' {
         Get-GsmUpdateHtml -Name 'mc' -Image 'x' -LastUpdate $last | Should -BeLike '*flash error*teruggezet: niet klaar binnen 300 s*'
     }
 }
+
+Describe 'Back-up copy section' {
+    It 'asks for a second host when there is none' {
+        Get-GsmBackupCopyHtml -Name 'mc' | Should -BeLike '*tweede host*'
+    }
+    It 'offers the other hosts, with no copy selected yet' {
+        $html = Get-GsmBackupCopyHtml -Name 'mc' -OtherHosts 'pc2', 'pc3'
+        $html | Should -BeLike '*action="/servers/mc/backup-copy"*<option value="pc2">pc2</option>*'
+        $html | Should -Not -BeLike '*backup-copy-now*'
+    }
+    It 'lists the copies with a button that restores from the other host' {
+        $c = [pscustomobject]@{ Name = 'mc-20261209-100000-scheduled.tar.gz'; CreatedAt = [datetime]'2026-12-09 10:00'; Label = 'scheduled'; SizeMB = 1.5 }
+        $html = Get-GsmBackupCopyHtml -Name 'mc' -OtherHosts 'pc2' -CopyTo 'pc2' -Copies $c
+        $html | Should -BeLike '*<option value="pc2" selected>*'
+        $html | Should -BeLike '*name="fromHost" value="pc2"*Terughalen*'
+        $html | Should -BeLike '*backup-copy-now*'
+    }
+    It 'says when the copy host cannot be reached' {
+        Get-GsmBackupCopyHtml -Name 'mc' -OtherHosts 'pc2' -CopyTo 'pc2' -CopiesError 'timeout' | Should -BeLike '*niet bereikbaar: timeout*'
+    }
+}

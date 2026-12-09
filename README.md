@@ -62,7 +62,8 @@ Extra's uit het voorstel:
 | Discord-meldingen | Gedaan: `Set-GsmNotification` of de pagina *Meldingen*. Een bericht bij een crash, herstart, server die niet reageert of weer online is, mislukte back-up en (later) updates; per soort aan of uit |
 | CPU/RAM-grafieken | Gedaan: de monitor meet elke ronde elke draaiende server (`docker stats`, één aanroep per host); `Get-GameServerUsage`, en op de pagina van de server twee grafieken (1 uur tot 7 dagen) met hover, toetsenbord en een tabel |
 | Updates met rollback | Gedaan: `Update-GameServer` en de knop *Bijwerken* (sectie *Versie*). Back-up vooraf, nieuwe image, wachten op de klaar-regel; werkt de nieuwe versie niet, dan komen de vorige image en de wereld van voor de update terug (getest met een kapotte versie die de wereld wist en crasht) |
-| Back-ups naar een andere host, servers verplaatsen, extra games | Niet gedaan |
+| Back-ups naar een andere host | Gedaan: `Set-GameServerBackup -CopyToHost`, `Copy-GameServerBackup`, `Restore-GameServer -FromHost` en in de web-UI *Kopie op een andere computer*. Het bestand gaat in stukken via de beheercomputer (de hosts hoeven elkaar niet te bereiken) en wordt bij aankomst met SHA-256 gecontroleerd; een beschadigde kopie wordt weggegooid. Getest met de gesimuleerde tweede host over SSH |
+| Servers verplaatsen, extra games | Niet gedaan |
 
 ## Vereisten
 
@@ -100,7 +101,9 @@ Get-GameServerOutput survival -Follow         # blijft nieuwe regels tonen (Ctrl
 Save-GameServer survival
 
 Update-GameServer survival                    # nieuwste image; start hij niet, dan terug naar de vorige versie
-Backup-GameServer survival                    # wereld + config naar volume 'gsm-backups' op de host
+Backup-GameServer survival                    # wereld + config
+Set-GameServerBackup survival -CopyToHost pc-jan   # elke back-up ook op een andere computer
+Restore-GameServer survival -Backup <naam> -FromHost pc-jan   # terughalen als de eigen host ze kwijt is naar volume 'gsm-backups' op de host
 Get-GameServerBackup survival                 # nieuwste eerst
 Restore-GameServer survival -Backup survival-20261116-120000-manual.tar.gz   # maakt eerst een 'pre-restore'-back-up
 

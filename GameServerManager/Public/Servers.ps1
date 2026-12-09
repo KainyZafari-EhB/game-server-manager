@@ -1,4 +1,4 @@
-function New-GameServer {
+﻿function New-GameServer {
     <#
     .SYNOPSIS
         Installs a new game server in a Docker container on a chosen host.
@@ -225,6 +225,7 @@ function Get-GameServer {
             DesiredState = $rec.DesiredState
             StartedAt    = if ($container) { $container.StartedAt } else { $null }
             LastUpdate   = $rec.LastUpdate
+            BackupCopyTo = Get-GsmOptional $rec.Backup 'CopyToHost'
             # From the last monitor round (games with a Steam query): "2/24", or $null.
             Players      = if ($container -and $container.Running -and $rec.LastQuery -and $rec.LastQuery.Responding) { "$($rec.LastQuery.Players)/$($rec.LastQuery.MaxPlayers)" } else { $null }
             ExitCode     = if ($container -and -not $container.Running) { $container.ExitCode } else { $null }
@@ -285,6 +286,11 @@ function Remove-GameServer {
                 if ($RemoveBackups) {
                     $cfg = (Get-GsmSetting).Backup
                     Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.BackupDelete -ArgumentList $cfg.Volume, $n, ([string[]]@()), $true, $cfg.HelperImage | Out-Null
+                    $copyHost = Get-GsmOptional $rec.Backup 'CopyToHost'
+                    if ($copyHost) {
+                        try { Invoke-GsmOnSingleHost -GsmHost (Get-GsmHost -Name $copyHost) -ScriptBlock $script:HostScript.BackupDelete -ArgumentList $cfg.Volume, $n, ([string[]]@()), $true, $cfg.HelperImage | Out-Null }
+                        catch { Write-GsmLog -Level WARNING -Message "Kopieën op '$copyHost' niet verwijderd: $($_.Exception.Message)" -HostName $rec.Host -Server $n -Action 'RemoveServer' -Result 'Failed' }
+                    }
                 }
             }
             catch {
