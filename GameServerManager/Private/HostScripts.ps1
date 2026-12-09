@@ -188,7 +188,10 @@ $script:HostScript.Health = {
     $state = (($json | Out-String) | ConvertFrom-Json)[0].State
     $ready = $false
     if ($state.Running) {
-        $logs = & docker logs --since $state.StartedAt $Name 2>&1 | Out-String
+        # The start time as Docker's own text: ConvertFrom-Json turns a time with at most 7 decimals
+        # into a [datetime], and that would reach docker in the local notation, which it refuses.
+        $since = "$(& docker inspect -f '{{.State.StartedAt}}' $Name 2>$null)".Trim()
+        $logs = & docker logs --since $since $Name 2>&1 | Out-String
         $ready = [regex]::IsMatch($logs, $ReadyPattern)
     }
     [pscustomobject]@{ Exists = $true; Running = [bool]$state.Running; Ready = $ready; ExitCode = [int]$state.ExitCode }

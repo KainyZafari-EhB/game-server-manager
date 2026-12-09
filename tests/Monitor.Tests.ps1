@@ -201,3 +201,27 @@ Describe 'Invoke-GsmScheduledTask' {
         Should -Invoke New-GsmReport -ModuleName GameServerManager -Times 1 -Exactly
     }
 }
+
+Describe 'Health host script' {
+    BeforeAll {
+        # A fake docker: a start time with 7 decimals, which ConvertFrom-Json turns into a [datetime].
+        $global:FakeDockerArgs = [System.Collections.Generic.List[string]]::new()
+        function global:docker {
+            $global:FakeDockerArgs.Add(($args -join ' '))
+            $global:LASTEXITCODE = 0
+            if ($args[0] -eq 'inspect' -and $args[1] -eq '-f') { return '2026-12-09T17:56:01.0857989Z' }
+            if ($args[0] -eq 'inspect') { return '[{"State":{"Running":true,"ExitCode":0,"StartedAt":"2026-12-09T17:56:01.0857989Z"}}]' }
+            if ($args[0] -eq 'logs') {
+                if ($args[2] -ne '2026-12-09T17:56:01.0857989Z') { $global:LASTEXITCODE = 1; return "invalid value for since: $($args[2])" }
+                return 'Loading level: 100%'
+            }
+        }
+    }
+    AfterAll { Remove-Item function:global:docker -ErrorAction SilentlyContinue; Remove-Variable FakeDockerArgs -Scope Global -ErrorAction SilentlyContinue }
+
+    It 'finds the ready line also when the start time has 7 decimals' {
+        $h = & $script:HS.Health 'gsm-ut' 'Loading level: 100%'
+        $h.Ready | Should -BeTrue
+        $global:FakeDockerArgs | Should -Contain 'logs --since 2026-12-09T17:56:01.0857989Z gsm-ut'
+    }
+}
