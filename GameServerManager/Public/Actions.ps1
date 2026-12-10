@@ -210,8 +210,7 @@ function Set-GameServerCheatMode {
     $gsmHost = Get-GsmHost -Name $rec.Host
     if ($Enabled) { Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.SetConfigLine -ArgumentList $rec.Volume, $path, $cf.Key, '', $helper | Out-Null }
     else { Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.RemoveConfigLine -ArgumentList $rec.Volume, $path, $cf.Key, $helper | Out-Null }
-    $rec.Cheats = $Enabled
-    Save-GsmServerRecord -Record $rec
+    $null = Update-GsmServerRecord -Name $Name -Property @{ Cheats = $Enabled }
     Write-GsmLog -Message "Cheats $(if ($Enabled) { 'aangezet' } else { 'uitgezet' }) voor '$Name'" -HostName $rec.Host -Server $Name -Action 'SetCheats' -Result 'Success'
 
     $running = (Get-GameServer -Name $Name).Status -in 'Running', 'Recovered'

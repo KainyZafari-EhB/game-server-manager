@@ -123,6 +123,14 @@ Describe 'New-GameServer' {
         [array]::IndexOf($calls, 'config:Servers/Default/Server/Commands.dat|Password|Geheim123!') | Should -BeLessThan ([array]::IndexOf($calls, 'hostaction:local'))
     }
 
+    It 'never writes the password into the server file, only that there is one' {
+        $pw = ConvertTo-SecureString 'Geheim123!' -AsPlainText -Force
+        New-GameServer -Name 'ut9' -Game 'unturned' -HostName 'local' -Password $pw -NoStart | Out-Null
+        $file = InModuleScope GameServerManager { Join-Path (Get-GsmPath -Name Servers) 'ut9.json' }
+        Get-Content $file -Raw | Should -Not -Match 'Geheim123'
+        (Get-GameServerJoinInfo -Name 'ut9').PasswordRequired | Should -BeTrue
+    }
+
     It 'fills in {ServerName} in profile values' {
         InModuleScope GameServerManager { Expand-GsmProfileValue -Value 'Servers/{ServerName}/x' -ServerName 'abc' } | Should -Be 'Servers/abc/x'
     }

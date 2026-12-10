@@ -105,13 +105,23 @@ function Invoke-GsmServerAction {
         $rec
     }
 
-    # A server that is still starting ignores the stop signal and gets killed after the
-    # timeout (exit code 137), so let it finish starting first.
     if ($Action -eq 'Stop') {
-        foreach ($rec in $records) {
-            Wait-GsmServerReady -Record $rec -TimeoutSeconds $settings.StopWaitForReadySeconds
-            Invoke-GsmStopCommand -Record $rec -TimeoutSeconds $settings.StopTimeoutSeconds
+        # Record the wish first, so the monitor never mistakes a server that is shutting down
+        # for a crash and starts it again.
+        $now = (Get-Date).ToString('o')
+        foreach ($rec in $records | Where-Object { $StartedBy -ne 'monitor' }) {
+            $null = Update-GsmServerRecord -Name $rec.Name -Property @{ DesiredState = 'Stopped'; DesiredStateChangedAt = $now }
         }
+        # A server that is still starting ignores the stop signal and gets killed after the
+        # timeout (exit code 137), so let it finish starting first. Both waits cover all
+        # servers at once: the total wait is the slowest server, not the sum.
+        Wait-GsmServerReady -Record $records -TimeoutSeconds $settings.StopWaitForReadySeconds
+        Invoke-GsmStopCommand -Record $records -TimeoutSeconds $settings.StopTimeoutSeconds
+    }
+    elseif ($StartedBy -eq 'monitor') {
+        # The user may have stopped or removed a server since the monitor decided to restart it.
+        $records = @($records | ForEach-Object { Get-GsmServerRecord -Name $_.Name } | Where-Object { $_ -and $_.DesiredState -eq 'Running' })
+        if (-not $records) { return }
     }
 
     $byHost = $records | Group-Object Host
@@ -128,13 +138,15 @@ function Invoke-GsmServerAction {
         $group = $byHost | Where-Object Name -eq $r.Host
         foreach ($rec in $group.Group) {
             if ($r.Success) {
-                $rec.DesiredState = if ($Action -eq 'Start') { 'Running' } else { 'Stopped' }
-                if ($Action -eq 'Start') { $rec.LastStartedBy = $StartedBy }
-                if ($Action -eq 'Start' -and $StartedBy -eq 'user') {
-                    # A manual start clears the crash history.
-                    $rec.RestartAttempts = @(); $rec.LastRecoveredAt = $null; $rec.RecoveryFailed = $false
+                if ($Action -eq 'Start') {
+                    # Only these fields: the record may have changed on disk since it was read.
+                    $change = @{ DesiredState = 'Running'; LastStartedBy = $StartedBy }
+                    if ($StartedBy -eq 'user') {
+                        # A manual start clears the crash history.
+                        $change += @{ RestartAttempts = @(); LastRecoveredAt = $null; RecoveryFailed = $false; DesiredStateChangedAt = (Get-Date).ToString('o') }
+                    }
+                    $null = Update-GsmServerRecord -Name $rec.Name -Property $change
                 }
-                Save-GsmServerRecord -Record $rec
                 Write-GsmLog -Message "Server '$($rec.Name)': $Action gelukt" -HostName $r.Host -Server $rec.Name -Action "${Action}Server" -Result 'Success'
             }
             else {
@@ -148,26 +160,38 @@ function Invoke-GsmServerAction {
     }
 }
 
+function Get-GsmServerHealth {
+    # Health of one server (running? ready line seen?) on its host.
+    param([Parameter(Mandatory)]$Record, [Parameter(Mandatory)]$GameProfile)
+    Invoke-GsmOnSingleHost -GsmHost (Get-GsmHost -Name $Record.Host) -ScriptBlock $script:HostScript.Health -ArgumentList $Record.Container, $GameProfile.ReadyPattern
+}
+
 function Wait-GsmServerReady {
     <#
     .SYNOPSIS
-        Waits until a running server shows its ready line (or stops running, or the timeout passes).
+        Waits until every running server shows its ready line (or stops running, or the timeout passes).
+        All servers are polled in the same loop, so they are waited for at the same time.
     #>
-    param([Parameter(Mandatory)]$Record, [int]$TimeoutSeconds = 120, [int]$PollSeconds = 3)
-    $gameProfile = Get-GameProfile -Id $Record.Game
-    $gsmHost = Get-GsmHost -Name $Record.Host
+    param([Parameter(Mandatory)][object[]]$Record, [int]$TimeoutSeconds = 120, [int]$PollSeconds = 3)
+    $pending = [System.Collections.Generic.List[object]]::new()
+    foreach ($rec in $Record) { $pending.Add($rec) }
+    $logged = @{}
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    $logged = $false
     while ($true) {
-        $h = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.Health -ArgumentList $Record.Container, $gameProfile.ReadyPattern
-        if (-not $h.Running -or $h.Ready) { return }
-        if ($sw.Elapsed.TotalSeconds -ge $TimeoutSeconds) {
-            Write-GsmLog -Level WARNING -Message "Server '$($Record.Name)' nog niet klaar na $TimeoutSeconds s; toch stoppen" -HostName $Record.Host -Server $Record.Name -Action 'StopServer' -Result 'Timeout'
-            return
+        foreach ($rec in @($pending)) {
+            $h = Get-GsmServerHealth -Record $rec -GameProfile (Get-GameProfile -Id $rec.Game)
+            if (-not $h.Running -or $h.Ready) { $null = $pending.Remove($rec); continue }
+            if (-not $logged.ContainsKey($rec.Name)) {
+                Write-GsmLog -Message "Server '$($rec.Name)' is nog aan het opstarten; wacht tot hij klaar is voor het stoppen" -HostName $rec.Host -Server $rec.Name -Action 'StopServer' -Result 'Waiting'
+                $logged[$rec.Name] = $true
+            }
         }
-        if (-not $logged) {
-            Write-GsmLog -Message "Server '$($Record.Name)' is nog aan het opstarten; wacht tot hij klaar is voor het stoppen" -HostName $Record.Host -Server $Record.Name -Action 'StopServer' -Result 'Waiting'
-            $logged = $true
+        if (-not $pending.Count) { return }
+        if ($sw.Elapsed.TotalSeconds -ge $TimeoutSeconds) {
+            foreach ($rec in $pending) {
+                Write-GsmLog -Level WARNING -Message "Server '$($rec.Name)' nog niet klaar na $TimeoutSeconds s; toch stoppen" -HostName $rec.Host -Server $rec.Name -Action 'StopServer' -Result 'Timeout'
+            }
+            return
         }
         Start-Sleep -Seconds $PollSeconds
     }
@@ -176,29 +200,33 @@ function Wait-GsmServerReady {
 function Invoke-GsmStopCommand {
     <#
     .SYNOPSIS
-        For games whose profile has a StopCommand (Unturned: 'shutdown'): ask the server to
-        save and quit by itself and wait until the container exited. docker stop follows anyway.
+        For games whose profile has a StopCommand (Unturned: 'shutdown'): ask each server to
+        save and quit by itself and wait until the containers exited. docker stop follows anyway.
     #>
-    param([Parameter(Mandatory)]$Record, [int]$TimeoutSeconds = 60, [int]$PollSeconds = 2)
-    $gameProfile = Get-GameProfile -Id $Record.Game
-    if (-not $gameProfile.PSObject.Properties['StopCommand'] -or -not $gameProfile.StopCommand) { return }
-    $gsmHost = Get-GsmHost -Name $Record.Host
-    $h = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.Health -ArgumentList $Record.Container, $gameProfile.ReadyPattern
-    if (-not $h.Running) { return }
-    try {
-        Invoke-GsmConsoleCommand -Record $Record -GameProfile $gameProfile -Command $gameProfile.StopCommand | Out-Null
-    }
-    catch {
-        Write-GsmLog -Level WARNING -Message "Stopcommando naar '$($Record.Name)' mislukt, gewone stop: $($_.Exception.Message)" -HostName $Record.Host -Server $Record.Name -Action 'StopServer' -Result 'Failed'
-        return
+    param([Parameter(Mandatory)][object[]]$Record, [int]$TimeoutSeconds = 60, [int]$PollSeconds = 2)
+    $waiting = [System.Collections.Generic.List[object]]::new()
+    foreach ($rec in $Record) {
+        $gameProfile = Get-GameProfile -Id $rec.Game
+        if (-not $gameProfile.PSObject.Properties['StopCommand'] -or -not $gameProfile.StopCommand) { continue }
+        if (-not (Get-GsmServerHealth -Record $rec -GameProfile $gameProfile).Running) { continue }
+        try {
+            Invoke-GsmConsoleCommand -Record $rec -GameProfile $gameProfile -Command $gameProfile.StopCommand | Out-Null
+            $waiting.Add([pscustomobject]@{ Record = $rec; Profile = $gameProfile })
+        }
+        catch {
+            Write-GsmLog -Level WARNING -Message "Stopcommando naar '$($rec.Name)' mislukt, gewone stop: $($_.Exception.Message)" -HostName $rec.Host -Server $rec.Name -Action 'StopServer' -Result 'Failed'
+        }
     }
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    while ($sw.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+    while ($waiting.Count -and $sw.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
         Start-Sleep -Seconds $PollSeconds
-        $h = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.Health -ArgumentList $Record.Container, $gameProfile.ReadyPattern
-        if (-not $h.Running) { return }
+        foreach ($w in @($waiting)) {
+            if (-not (Get-GsmServerHealth -Record $w.Record -GameProfile $w.Profile).Running) { $null = $waiting.Remove($w) }
+        }
     }
-    Write-GsmLog -Level WARNING -Message "Server '$($Record.Name)' niet afgesloten na '$($gameProfile.StopCommand)' binnen $TimeoutSeconds s; docker stop" -HostName $Record.Host -Server $Record.Name -Action 'StopServer' -Result 'Timeout'
+    foreach ($w in $waiting) {
+        Write-GsmLog -Level WARNING -Message "Server '$($w.Record.Name)' niet afgesloten na '$($w.Profile.StopCommand)' binnen $TimeoutSeconds s; docker stop" -HostName $w.Record.Host -Server $w.Record.Name -Action 'StopServer' -Result 'Timeout'
+    }
 }
 
 function Reset-GsmServerContainer {
@@ -211,14 +239,28 @@ function Reset-GsmServerContainer {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
     param([Parameter(Mandatory)]$Record, [Parameter(Mandatory)]$GameProfile, [Parameter(Mandatory)][string]$Image, [switch]$NoPull)
     $gsmHost = Get-GsmHost -Name $Record.Host
-    $spec = New-GsmContainerSpec -Name $Record.Name -GameProfile $GameProfile -Ports @($Record.Ports) -MemoryGB ([int](Get-GsmOptional $Record 'MemoryGB')) -Password (Get-GsmOptional $Record 'Password') -Image $Image -NoPull:$NoPull
+    # Read the password before the old container (which holds it) is removed.
+    $password = Get-GsmServerPassword -Record $Record -GameProfile $GameProfile
+    $spec = New-GsmContainerSpec -Name $Record.Name -GameProfile $GameProfile -Ports @($Record.Ports) -MemoryGB ([int](Get-GsmOptional $Record 'MemoryGB')) -Password $password -Image $Image -NoPull:$NoPull
     Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.RemoveContainer -ArgumentList $Record.Container, $Record.Volume, $false | Out-Null
     $id = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.CreateContainer -ArgumentList @(, $spec)
-    $fresh = Get-GsmServerRecord -Name $Record.Name
-    $fresh | Add-Member -NotePropertyName ContainerId -NotePropertyValue $id -Force
     # A new container starts a new history: forget the ready state of the old one.
-    $fresh.ReadyForStart = $null
-    Save-GsmServerRecord -Record $fresh
+    $null = Update-GsmServerRecord -Name $Record.Name -Property @{ ContainerId = $id; ReadyForStart = $null }
+}
+
+function Get-GsmServerPassword {
+    <#
+    .SYNOPSIS
+        The join password of a server whose game reads it from the environment (PasswordEnv),
+        to make its container again. It is not kept in the server file: it is read from the
+        current container. $null for games that keep it in their own config file (it stays in the volume).
+    #>
+    param([Parameter(Mandatory)]$Record, [Parameter(Mandatory)]$GameProfile)
+    $envName = Get-GsmOptional $GameProfile 'PasswordEnv'
+    if (-not $envName) { return $null }
+    $legacy = Get-GsmOptional $Record 'Password'   # server files from older versions
+    if ($legacy) { return $legacy }
+    Invoke-GsmOnSingleHost -GsmHost (Get-GsmHost -Name $Record.Host) -ScriptBlock $script:HostScript.ContainerEnv -ArgumentList $Record.Container, $envName
 }
 
 function Wait-GsmServerHealthy {

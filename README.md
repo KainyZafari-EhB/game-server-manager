@@ -1,7 +1,8 @@
 # Game Server Manager
 
-PowerShell-module die gameservers (Minecraft Java, Unturned) in Docker-containers beheert over meerdere hosts,
-met een webinterface. Vak: System Automation & Scripting. Het projectvoorstel beschrijft wat er gebouwd moest worden;
+PowerShell-module die gameservers (Minecraft Java, Unturned, Factorio, en elke game die je zelf toevoegt) in
+Docker-containers beheert over meerdere hosts, met een webinterface. Een technische uitleg van het hele project
+staat in [docs/GUIDE.md](docs/GUIDE.md). Vak: System Automation & Scripting. Het projectvoorstel beschrijft wat er gebouwd moest worden;
 hieronder staat waar elk onderdeel zit en hoe je het test.
 
 ## Voor de beoordelaar: zo probeer je het uit (± 10 minuten)
@@ -184,7 +185,7 @@ Webinterface en rapporten. De startpagina toont hoeveel servers draaien, welke a
 ```powershell
 Set-GsmWebUser -UserName kainy -Password (Read-Host -AsSecureString 'Wachtwoord')   # eenmalig
 ./web/Start-GsmWeb.ps1                     # http://localhost:8765, draait ook de scheduler
-./web/Start-GsmWeb.ps1 -Address 0.0.0.0    # bereikbaar vanaf andere apparaten in het netwerk (gsm: zie docs/gsm-verbinden.md)
+./web/Start-GsmWeb.ps1 -Address 0.0.0.0 -Https   # bereikbaar vanaf andere apparaten (gsm: zie docs/gsm-verbinden.md)
 
 Set-GsmNotification -DiscordWebhookUrl 'https://discord.com/api/webhooks/...'   # meldingen naar een Discord-kanaal
 Send-GsmTestNotification                   # komt het bericht aan?
@@ -197,6 +198,36 @@ De webinterface toont alleen wat de cmdlets teruggeven: servers met status (fout
 starten/stoppen, console, back-ups en restore, verwijderen, hosts met vrije resources, logs met filter
 en de rapporten. Elke actie komt in de audit trail met de aangemelde gebruiker. Wachtwoorden worden
 als PBKDF2-hash in `users.json` bewaard; formulieren zijn beschermd met een CSRF-token.
+
+Beveiliging van de webinterface:
+- **HTTPS**: `-Https` maakt een eigen (self-signed) certificaat; de browser waarschuwt daar één keer voor.
+  Met een echt certificaat: `-CertificatePath cert.pfx` (of `.pem`/`.crt` met `-CertificateKeyPath`). Altijd aan:
+  `Web.Https = true` in `settings.json`. Luistert de webinterface op het netwerk via gewone HTTP, dan waarschuwt
+  het script: wachtwoorden gaan dan leesbaar over het netwerk.
+- Het sessiecookie is `HttpOnly` (en `Secure` met HTTPS).
+- Maximaal 10 aanmeldpogingen per minuut per IP-adres, daarna HTTP 429.
+- Een onbekende gebruikersnaam kost even veel tijd als een bekende, zodat je niet kunt afleiden welke namen bestaan.
+
+Serverwachtwoorden (Unturned) worden **niet** in `servers/<naam>.json` bewaard: alleen dat er een is
+(`PasswordSet`). Het wachtwoord zelf staat in de configuratie van de game. Een ouder serverbestand met een
+wachtwoord erin wordt bij de volgende wijziging opgeschoond.
+
+Eigen games toevoegen (menu **Games** in de webinterface, of in PowerShell):
+
+```powershell
+New-GameProfile -Id valheim -DisplayName 'Valheim' -Image lloesche/valheim-server -DataPath /config `
+    -Port 'game 2456/udp', 'query 2457/udp' -ReadyText 'Game server connected' `
+    -MinMemoryGB 4 -MinCpuCores 2 -MinDiskGB 4 -Environment 'SERVER_NAME=Vrienden', 'WORLD_NAME=Wereld'
+Test-GameProfile -Id valheim -HostName local   # start het image even in een tijdelijke container: verschijnt de klaar-regel?
+New-GameServer -Name viking -Game valheim -HostName local
+Remove-GameProfile -Id valheim                 # kan pas als geen server de game nog gebruikt
+```
+
+Het profiel komt in `profiles/` in de configuratiemap en wordt gecontroleerd zoals elk profiel. `Test-GameProfile`
+publiceert geen poorten en verwijdert de testcontainer altijd; bij een verkeerde klaar-regel staat de juiste meestal
+in de laatste logregels die het teruggeeft. Een eigen game krijgt installeren, starten/stoppen, crash-herstel,
+back-ups, updates, verplaatsen, grafieken en rapporten; console-commando's, knoppen en wachtwoorden vragen een
+handgeschreven profiel (zie `Profiles/unturned.psd1`).
 
 Per server instelbaar bij `New-GameServer`: `-AutosaveMinutes` (standaard 15), `-BackupIntervalMinutes` (360)
 en `-BackupRetention` (7 back-ups). In `settings.json`: `Restart.MaxAttempts` (3) binnen `Restart.WindowMinutes` (30). Voor games met een
@@ -214,7 +245,7 @@ Steam-query (Unturned): `Query.WarnAfter` (2 rondes zonder antwoord = *Reageert 
 Inhoud: `settings.json`, `hosts.csv` (Name, Address, Transport, User, Port, KeyFile), `servers/<naam>.json`,
 `logs/<host>/gsm-<datum>.jsonl` (logbestanden per host, met rotatie), `logs/<host>/status-<datum>.jsonl`
 (statusmetingen voor de uptime), `logs/<host>/stats-<datum>.jsonl` (CPU/RAM per server), `reports/<host>/report-<datum>.html`, `users.json` (webgebruikers),
-`web-secret.txt` (sessiesleutel) en `profiles/` (eigen game-profielen).
+`web-secret.txt` (sessiesleutel), `profiles/` (eigen game-profielen) en `locks/` (vergrendelingen).
 
 ## Structuur
 
@@ -253,12 +284,18 @@ Ontwerpkeuzes:
 
 | Soort | Wat |
 |---|---|
-| Unit tests (`tests/*.Tests.ps1`) | 446 tests. Docker en Remoting zijn gemockt; de beslislogica (poorten, resources, monitor, retentie, planning) wordt rechtstreeks getest |
+| Unit tests (`tests/*.Tests.ps1`) | ± 770 tests. Docker en Remoting zijn gemockt; de beslislogica (poorten, resources, monitor, retentie, planning) wordt rechtstreeks getest |
 | Bewaking (`Coverage.Tests.ps1`) | Faalt als een functie geen eigen test heeft, of een cmdlet geen help met voorbeeld |
 | Windows PowerShell 5.1 (`Compatibility.Tests.ps1`) | De scripts die op de hosts draaien, gecontroleerd met de officiële 5.1-profielen van PSScriptAnalyzer (Windows 10 en Server 2019); een controletest bewijst dat de check PowerShell 7-code echt vindt |
 | Integratie (`tests/Integration/`) | 50 tests met echte Docker: Minecraft, Unturned (met A2S-query), de webinterface over HTTP (aanmelden, CSRF, alle pagina's, een server van formulier tot verwijderen), en een tweede host via SSH (een container met eigen Docker, sshd en pwsh) |
 
-PSScriptAnalyzer geeft geen waarschuwingen of fouten op de module en de webinterface.
+PSScriptAnalyzer geeft geen waarschuwingen of fouten op de module en de webinterface (alleen enkele meldingen van
+het niveau *Information*).
+
+Meerdere acties tegelijk (webinterface, scheduler en een PowerShell-venster) zijn veilig: elk serverbestand heeft
+een vergrendeling (`locks/` in de configuratiemap), velden worden apart bijgewerkt in plaats van het hele bestand
+te overschrijven, en een stop wordt eerst genoteerd, zodat de monitor een server die je net stopte of verwijderde
+nooit opnieuw start (`tests/Concurrency.Tests.ps1`).
 
 ## Status
 

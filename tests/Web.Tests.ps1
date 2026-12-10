@@ -491,3 +491,34 @@ Describe 'Minecraft action buttons' {
         foreach ($label in 'Item geven', 'Spelmodus', 'Dag', 'Weer', 'Wie is online?', 'Speler verbannen') { $mcHtml | Should -BeLike "*$label*" }
     }
 }
+
+Describe 'Game form' {
+    It 'is empty for a new game and asks for an Id' {
+        $html = Get-GsmGameFormHtml
+        $html | Should -Match 'name="id" required'
+        $html | Should -Match 'Game toevoegen'
+        $html | Should -Not -Match 'name="replace"'
+    }
+    It 'is filled in for an own game, shows a literal ready text as text and encodes every value' {
+        $p = [pscustomobject]@{
+            Id = 'evil'; DisplayName = '<b>Evil</b>'; Image = 'nginx'; DataPath = '/data'
+            Ports = @(@{ Name = 'game'; ContainerPort = 7777; Protocol = 'tcp' }, @{ Name = 'query'; ContainerPort = 7778; Protocol = 'udp' })
+            Environment = @{ A = '"x"' }; MinResources = @{ MemoryGB = 3; CpuCores = 2; DiskGB = 9 }
+            ReadyPattern = [regex]::Escape('Ready (x)'); StartupTimeoutSeconds = 600
+        }
+        $html = Get-GsmGameFormHtml -GameProfile $p
+        $html | Should -Match 'name="replace" value="1"'
+        $html | Should -Match '&lt;b&gt;Evil&lt;/b&gt;'
+        $html | Should -Not -Match '<b>Evil'
+        $html | Should -Match 'value="Ready \(x\)"'
+        $html | Should -Not -Match 'name="readyIsRegex" value="1" checked'
+        $html | Should -Match 'value="query 7778/udp"'
+        $html | Should -Match 'A=&quot;x&quot;'
+        $html | Should -Match 'name="startupMinutes" type="number" min="1" max="120" value="10"'
+    }
+    It 'keeps a real regular expression as a regex' {
+        $p = [pscustomobject]@{ Id = 'rx'; DisplayName = 'Rx'; Image = 'nginx'; DataPath = '/d'; Ports = @(@{ Name = 'game'; ContainerPort = 1; Protocol = 'tcp' })
+            MinResources = @{ MemoryGB = 1; CpuCores = 1; DiskGB = 1 }; ReadyPattern = 'Done \(\d+s\)' }
+        Get-GsmGameFormHtml -GameProfile $p | Should -Match 'name="readyIsRegex" value="1" checked'
+    }
+}

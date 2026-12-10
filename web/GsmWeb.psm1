@@ -88,6 +88,64 @@ function Get-GsmButtonHtml {
     "<form method=`"post`" action=`"$(E $Action)`" class=`"inline`"$onSubmit>$(Get-GsmCsrfFieldHtml)<button class=`"$Class`"$busyAttr>$(E $Label)</button></form>"
 }
 
+function Get-GsmGameFormHtml {
+    <#
+    .SYNOPSIS
+        The add/edit form for an own game. With -GameProfile the fields are filled in (edit).
+    #>
+    param($GameProfile)
+    $p = $GameProfile
+    $edit = [bool]$p
+    $ports = if ($edit) { @($p.Ports) } else { @() }
+    $main = if ($ports) { $ports[0] } else { $null }
+    $extra = if ($ports.Count -gt 1) { ($ports | Select-Object -Skip 1 | ForEach-Object { "$($_.Name) $($_.ContainerPort)/$($_.Protocol)" }) -join ', ' } else { '' }
+    $envText = if ($edit -and $p.PSObject.Properties['Environment'] -and $p.Environment) { ($p.Environment.Keys | Sort-Object | ForEach-Object { "$_=$($p.Environment[$_])" }) -join "`n" } else { '' }
+    $backup = if ($edit -and $p.PSObject.Properties['BackupPaths'] -and $p.BackupPaths) { @($p.BackupPaths) -join ', ' } else { '' }
+    # A ready pattern made from plain text is shown as that text again; a real regex stays a regex.
+    $ready = ''; $isRegex = $false
+    if ($edit) {
+        $plain = try { [regex]::Unescape($p.ReadyPattern) } catch { $null }
+        if ($null -ne $plain -and [regex]::Escape($plain) -eq $p.ReadyPattern) { $ready = $plain } else { $ready = $p.ReadyPattern; $isRegex = $true }
+    }
+    $v = { param($x) if ($edit) { " value=`"$(E $x)`"" } else { '' } }
+    $minutes = if ($edit -and $p.PSObject.Properties['StartupTimeoutSeconds']) { [math]::Ceiling($p.StartupTimeoutSeconds / 60) } else { 5 }
+    $proto = if ($main) { $main.Protocol } else { 'udp' }
+    $idField = if ($edit) {
+        "<input type=`"hidden`" name=`"id`" value=`"$(E $p.Id)`"><input type=`"hidden`" name=`"replace`" value=`"1`"><div><label>Id</label><div>$(E $p.Id)</div></div>"
+    }
+    else {
+        "<div><label for=`"gid`">Id</label><input id=`"gid`" name=`"id`" required pattern=`"[a-z0-9][a-z0-9-]{1,30}`" placeholder=`"valheim`"><div class=`"hint`">Kleine letters, cijfers en '-'; kan later niet meer veranderen</div></div>"
+    }
+    @"
+<form method="post" action="/games">$(Get-GsmCsrfFieldHtml)
+<div class="grid">
+$idField
+<div><label for="gname">Naam</label><input id="gname" name="displayName" required maxlength="60" placeholder="Valheim"$(& $v $p.DisplayName)></div>
+<div><label for="gimage">Docker-image</label><input id="gimage" name="image" required placeholder="lloesche/valheim-server"$(& $v $p.Image)>
+<div class="hint">Zoek op hub.docker.com naar "&lt;game&gt; server"</div></div>
+<div><label for="gdata">Datamap in de container</label><input id="gdata" name="dataPath" required placeholder="/config"$(& $v $p.DataPath)>
+<div class="hint">Waar de server zijn wereld bewaart (staat in de documentatie van het image)</div></div>
+<div><label for="gport">Hoofdpoort</label><input id="gport" name="port" type="number" min="1" max="65535" required$(if ($main) { " value=`"$(E $main.ContainerPort)`"" })></div>
+<div><label for="gproto">Protocol</label><select id="gproto" name="protocol">$(('udp', 'tcp' | ForEach-Object { "<option$(if ($_ -eq $proto) { ' selected' })>$_</option>" }) -join '')</select></div>
+<div><label for="gextra">Extra poorten (optioneel)</label><input id="gextra" name="extraPorts" placeholder="query 2457/udp, rcon 25575/tcp" value="$(E $extra)"></div>
+<div><label for="gready">Klaar-regel in de log</label><input id="gready" name="ready" required maxlength="200" placeholder="Game server connected" value="$(E $ready)">
+<div class="hint">Tekst die de server logt als spelers kunnen verbinden. Niet zeker? Gebruik na het opslaan "Testen": je ziet dan de log.</div>
+<label><input type="checkbox" name="readyIsRegex" value="1"$(if ($isRegex) { ' checked' })> Is een reguliere expressie</label></div>
+<div><label for="gmem">Minimum RAM (GB)</label><input id="gmem" name="minMemory" type="number" min="1" max="256" value="$(if ($edit) { E $p.MinResources.MemoryGB } else { 2 })"></div>
+<div><label for="gcpu">Minimum CPU-cores</label><input id="gcpu" name="minCpu" type="number" min="1" max="64" value="$(if ($edit) { E $p.MinResources.CpuCores } else { 1 })"></div>
+<div><label for="gdisk">Minimum schijf (GB)</label><input id="gdisk" name="minDisk" type="number" min="1" max="2048" value="$(if ($edit) { E $p.MinResources.DiskGB } else { 5 })"></div>
+<div><label for="gstart">Maximale opstarttijd (minuten)</label><input id="gstart" name="startupMinutes" type="number" min="1" max="120" value="$minutes">
+<div class="hint">Daarna meldt de monitor "niet klaar"</div></div>
+<div><label for="gdesc">Korte beschrijving (optioneel)</label><input id="gdesc" name="description" maxlength="300" placeholder="Wat spelers nodig hebben"$(if ($edit -and $p.PSObject.Properties['Description']) { " value=`"$(E $p.Description)`"" })></div>
+<div><label for="gjoin">Hoe spelers verbinden (optioneel)</label><input id="gjoin" name="joinHint" maxlength="500" placeholder="Join Game, dan het adres en de poort"$(if ($edit -and $p.PSObject.Properties['JoinHint']) { " value=`"$(E $p.JoinHint)`"" })></div>
+<div><label for="gbackup">Back-up van (optioneel)</label><input id="gbackup" name="backupPaths" placeholder="leeg = de hele datamap" value="$(E $backup)"></div>
+</div>
+<label for="genv">Omgevingsvariabelen (optioneel, &eacute;&eacute;n NAAM=waarde per regel)</label><textarea id="genv" name="environment" placeholder="SERVER_NAME=Vrienden">$(E $envText)</textarea>
+<p><button class="primary">$(if ($edit) { 'Opslaan' } else { 'Game toevoegen' })</button></p>
+</form>
+"@
+}
+
 function Invoke-GsmWebAction {
     <#
     .SYNOPSIS
@@ -226,7 +284,7 @@ function ConvertTo-GsmPage {
     }
     $nav = ''
     if ($user) {
-        $links = [ordered]@{ '/' = 'Start'; '/servers' = 'Servers'; '/servers/new' = 'Nieuwe server'; '/hosts' = 'Hosts'; '/logs' = 'Logs'; '/reports' = 'Rapporten'; '/notifications' = 'Meldingen' }
+        $links = [ordered]@{ '/' = 'Start'; '/servers' = 'Servers'; '/servers/new' = 'Nieuwe server'; '/games' = 'Games'; '/hosts' = 'Hosts'; '/logs' = 'Logs'; '/reports' = 'Rapporten'; '/notifications' = 'Meldingen' }
         $items = foreach ($k in $links.Keys) {
             $cls = if ($k -eq $Active) { ' class="active"' } else { '' }
             "<a href=`"$k`"$cls>$($links[$k])</a>"

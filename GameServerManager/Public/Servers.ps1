@@ -37,139 +37,146 @@
     if (-not (Test-GsmServerName $Name)) {
         throw "Ongeldige servernaam '$Name': gebruik 2-31 kleine letters, cijfers of '-', beginnend met een letter of cijfer."
     }
-    if (Get-GsmServerRecord -Name $Name) {
-        throw "Er bestaat al een server met de naam '$Name'."
-    }
-
-    $gameProfile = Get-GameProfile -Id $Game
-    $plainPassword = $null
-    $hasPasswordFile = [bool]($gameProfile.PSObject.Properties['PasswordFile'] -and $gameProfile.PasswordFile)
-    $hasPasswordEnv = [bool]($gameProfile.PSObject.Properties['PasswordEnv'] -and $gameProfile.PasswordEnv)
-    if ($Password) {
-        $plainPassword = [System.Net.NetworkCredential]::new('', $Password).Password
-        if (-not (Test-GsmPasswordValue $plainPassword)) {
-            throw "Ongeldig wachtwoord: gebruik 1-64 tekens zonder spaties of aanhalingstekens."
-        }
-        if (-not $hasPasswordFile -and -not $hasPasswordEnv) {
-            $alt = if ($gameProfile.PSObject.Properties['Whitelist']) { " Gebruik de whitelist: Add-GameServerWhitelist -Name $Name -Player <speler>." } else { '' }
-            throw "Game '$Game' ondersteunt geen serverwachtwoord.$alt"
-        }
-    }
-    $plainToken = $null
-    if ($LoginToken) {
-        $plainToken = [System.Net.NetworkCredential]::new('', $LoginToken).Password
-        if (-not ($gameProfile.PSObject.Properties['LoginTokenFile'] -and $gameProfile.LoginTokenFile)) {
-            throw "Game '$Game' gebruikt geen Steam login token (GSLT)."
-        }
-        if (-not (Test-GsmLoginTokenValue $plainToken)) {
-            throw 'Ongeldige login token: verwacht 16-64 letters en cijfers (kopieer de token van steamcommunity.com/dev/managegameservers).'
-        }
-    }
-    $gsmHost = Get-GsmHost -Name $HostName
-    $settings = Get-GsmSetting
-
-    # 1. Resources
-    $minMemory = [int]$gameProfile.MinResources.MemoryGB
-    if (-not $MemoryGB) {
-        $recommended = Get-GsmOptional $gameProfile 'RecommendedMemoryGB'
-        $MemoryGB = if ($recommended) { [int]$recommended } else { 2 * $minMemory }
-    }
-    if ($MemoryGB -lt $minMemory) { throw "$($gameProfile.DisplayName) heeft minstens $minMemory GB nodig (MemoryGB is hoe ver het geheugen mag groeien)." }
-    # MemoryGB is how far it may grow, not a reservation: the host only needs the game's minimum free now.
-    $required = @{
-        MemoryGB = $minMemory
-        CpuCores = $gameProfile.MinResources.CpuCores
-        DiskGB   = $gameProfile.MinResources.DiskGB
-    }
-    $available = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.Resources
-    $check = Test-GsmResourceRequirement -Available $available -Required $required
-    if (-not $check.Ok) {
-        $reason = $check.Problems -join '; '
-        Write-GsmLog -Level WARNING -Message "Server '$Name' niet aangemaakt op '$HostName': $reason" @log -Result 'Rejected'
-        throw "Server '$Name' niet aangemaakt op host '$HostName'. $reason"
-    }
-
-    # 2. Ports: bound on the host + reserved by our other servers on that host (also stopped ones)
-    $used = Get-GsmUsedPort -GsmHost $gsmHost
+    # Checking the name and ports and creating the server happen under one lock: two installs at
+    # the same time (web page and prompt) can never get the same name or port.
+    $lock = Enter-GsmLock -Name 'new-server' -TimeoutSeconds 900
     try {
-        $ports = Resolve-GsmPortMapping -ProfilePorts $gameProfile.Ports -Requested $Port -UsedPorts $used -SearchRange $settings.PortSearchRange
-    }
-    catch {
-        Write-GsmLog -Level WARNING -Message "Server '$Name' niet aangemaakt: $($_.Exception.Message)" @log -Result 'Rejected'
-        throw "Server '$Name' niet aangemaakt op host '$HostName'. $($_.Exception.Message)"
-    }
+        if (Get-GsmServerRecord -Name $Name) {
+            throw "Er bestaat al een server met de naam '$Name'."
+        }
 
-    # 3. Container spec
-    $containerName = Get-GsmContainerName $Name
-    $volumeName = Get-GsmVolumeName $Name
-    $spec = New-GsmContainerSpec -Name $Name -GameProfile $gameProfile -Ports $ports -MemoryGB $MemoryGB -Password $plainPassword
+        $gameProfile = Get-GameProfile -Id $Game
+        $plainPassword = $null
+        $hasPasswordFile = [bool]($gameProfile.PSObject.Properties['PasswordFile'] -and $gameProfile.PasswordFile)
+        $hasPasswordEnv = [bool]($gameProfile.PSObject.Properties['PasswordEnv'] -and $gameProfile.PasswordEnv)
+        if ($Password) {
+            $plainPassword = [System.Net.NetworkCredential]::new('', $Password).Password
+            if (-not (Test-GsmPasswordValue $plainPassword)) {
+                throw "Ongeldig wachtwoord: gebruik 1-64 tekens zonder spaties of aanhalingstekens."
+            }
+            if (-not $hasPasswordFile -and -not $hasPasswordEnv) {
+                $alt = if ($gameProfile.PSObject.Properties['Whitelist']) { " Gebruik de whitelist: Add-GameServerWhitelist -Name $Name -Player <speler>." } else { '' }
+                throw "Game '$Game' ondersteunt geen serverwachtwoord.$alt"
+            }
+        }
+        $plainToken = $null
+        if ($LoginToken) {
+            $plainToken = [System.Net.NetworkCredential]::new('', $LoginToken).Password
+            if (-not ($gameProfile.PSObject.Properties['LoginTokenFile'] -and $gameProfile.LoginTokenFile)) {
+                throw "Game '$Game' gebruikt geen Steam login token (GSLT)."
+            }
+            if (-not (Test-GsmLoginTokenValue $plainToken)) {
+                throw 'Ongeldige login token: verwacht 16-64 letters en cijfers (kopieer de token van steamcommunity.com/dev/managegameservers).'
+            }
+        }
+        $gsmHost = Get-GsmHost -Name $HostName
+        $settings = Get-GsmSetting
 
-    $portText = ($ports | ForEach-Object { "$($_.Name) $($_.Protocol.ToUpper()) $($_.HostPort)" }) -join ', '
-    if (-not $PSCmdlet.ShouldProcess("$Name op $HostName ($portText)", 'Gameserver aanmaken')) { return }
+        # 1. Resources
+        $minMemory = [int]$gameProfile.MinResources.MemoryGB
+        if (-not $MemoryGB) {
+            $recommended = Get-GsmOptional $gameProfile 'RecommendedMemoryGB'
+            $MemoryGB = if ($recommended) { [int]$recommended } else { 2 * $minMemory }
+        }
+        if ($MemoryGB -lt $minMemory) { throw "$($gameProfile.DisplayName) heeft minstens $minMemory GB nodig (MemoryGB is hoe ver het geheugen mag groeien)." }
+        # MemoryGB is how far it may grow, not a reservation: the host only needs the game's minimum free now.
+        $required = @{
+            MemoryGB = $minMemory
+            CpuCores = $gameProfile.MinResources.CpuCores
+            DiskGB   = $gameProfile.MinResources.DiskGB
+        }
+        $available = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.Resources
+        $check = Test-GsmResourceRequirement -Available $available -Required $required
+        if (-not $check.Ok) {
+            $reason = $check.Problems -join '; '
+            Write-GsmLog -Level WARNING -Message "Server '$Name' niet aangemaakt op '$HostName': $reason" @log -Result 'Rejected'
+            throw "Server '$Name' niet aangemaakt op host '$HostName'. $reason"
+        }
 
-    # 4. Create; clean up the container if anything after this point fails. A volume that was
-    #    already there holds a kept world (server recreated with the same name): never delete it.
-    $volumeExisted = [bool](Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.VolumeExists -ArgumentList $volumeName)
-    if ($volumeExisted) { Write-GsmLog -Message "Bestaande wereld '$volumeName' wordt hergebruikt" @log -Result 'Success' }
-    try {
-        $containerId = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.CreateContainer -ArgumentList @(, $spec)
-        if ($plainPassword -and $hasPasswordFile) {
-            # e.g. Unturned: "Password <x>" in Servers/<name>/Server/Commands.dat, before the first start.
-            $pf = $gameProfile.PasswordFile
-            Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.SetConfigLine -ArgumentList $volumeName,
-                (Expand-GsmProfileValue -Value $pf.Path -ServerName $Name), $pf.Key, $plainPassword, $settings.Backup.HelperImage | Out-Null
-        }
-        if ($plainToken) {
-            $tf = $gameProfile.LoginTokenFile
-            Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.SetConfigLine -ArgumentList $volumeName,
-                (Expand-GsmProfileValue -Value $tf.Path -ServerName $Name), $tf.Key, $plainToken, $settings.Backup.HelperImage | Out-Null
-        }
-        $hasCheats = [bool]($gameProfile.PSObject.Properties['CheatsFile'] -and $gameProfile.CheatsFile)
-        if ($Cheats -and $hasCheats) {
-            $cf = $gameProfile.CheatsFile
-            Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.SetConfigLine -ArgumentList $volumeName,
-                (Expand-GsmProfileValue -Value $cf.Path -ServerName $Name), $cf.Key, '', $settings.Backup.HelperImage | Out-Null
-        }
-        $record = [ordered]@{
-            Name            = $Name
-            Game            = $Game
-            Host            = $HostName
-            Container       = $containerName
-            ContainerId     = $containerId
-            Volume          = $volumeName
-            Ports           = @($ports)
-            MemoryGB        = $MemoryGB
-            Password        = $plainPassword
-            Image           = $gameProfile.Image
-            AutosaveMinutes = $AutosaveMinutes
-            Backup          = [ordered]@{ IntervalMinutes = $BackupIntervalMinutes; Retention = $BackupRetention }
-            DesiredState    = 'Stopped'
-            RestartAttempts = @()
-            RecoveryFailed  = $false
-            LastRecoveredAt = $null
-            LastStartedBy   = $null
-            LastSaveAt      = $null
-            LastBackup      = $null
-            LastMonitorStatus = $null
-            ReadyForStart   = $null
-            # Only whether a token is set; the token itself stays in the server's own config file.
-            LoginTokenSet   = [bool]$plainToken
-            Cheats          = [bool]($Cheats -and $hasCheats)
-            CreatedAt       = (Get-Date).ToString('o')
-            CreatedBy       = Get-GsmAuditUser
-        }
-        Save-GsmServerRecord -Record $record
-    }
-    catch {
-        $err = $_.Exception.Message
+        # 2. Ports: bound on the host + reserved by our other servers on that host (also stopped ones)
+        $used = Get-GsmUsedPort -GsmHost $gsmHost
         try {
-            Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.RemoveContainer -ArgumentList $containerName, $volumeName, (-not $volumeExisted) | Out-Null
+            $ports = Resolve-GsmPortMapping -ProfilePorts $gameProfile.Ports -Requested $Port -UsedPorts $used -SearchRange $settings.PortSearchRange
         }
-        catch { Write-GsmLog -Level WARNING -Message "Opruimen na mislukte installatie mislukt: $($_.Exception.Message)" @log -Result 'Failed' }
-        Remove-GsmServerRecord -Name $Name
-        Write-GsmLog -Level ERROR -Message "Installatie van '$Name' mislukt: $err" @log -Result 'Failed'
-        throw "Installatie van '$Name' mislukt: $err"
+        catch {
+            Write-GsmLog -Level WARNING -Message "Server '$Name' niet aangemaakt: $($_.Exception.Message)" @log -Result 'Rejected'
+            throw "Server '$Name' niet aangemaakt op host '$HostName'. $($_.Exception.Message)"
+        }
+
+        # 3. Container spec
+        $containerName = Get-GsmContainerName $Name
+        $volumeName = Get-GsmVolumeName $Name
+        $spec = New-GsmContainerSpec -Name $Name -GameProfile $gameProfile -Ports $ports -MemoryGB $MemoryGB -Password $plainPassword
+
+        $portText = ($ports | ForEach-Object { "$($_.Name) $($_.Protocol.ToUpper()) $($_.HostPort)" }) -join ', '
+        if (-not $PSCmdlet.ShouldProcess("$Name op $HostName ($portText)", 'Gameserver aanmaken')) { return }
+
+        # 4. Create; clean up the container if anything after this point fails. A volume that was
+        #    already there holds a kept world (server recreated with the same name): never delete it.
+        $volumeExisted = [bool](Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.VolumeExists -ArgumentList $volumeName)
+        if ($volumeExisted) { Write-GsmLog -Message "Bestaande wereld '$volumeName' wordt hergebruikt" @log -Result 'Success' }
+        try {
+            $containerId = Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.CreateContainer -ArgumentList @(, $spec)
+            if ($plainPassword -and $hasPasswordFile) {
+                # e.g. Unturned: "Password <x>" in Servers/<name>/Server/Commands.dat, before the first start.
+                $pf = $gameProfile.PasswordFile
+                Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.SetConfigLine -ArgumentList $volumeName,
+                    (Expand-GsmProfileValue -Value $pf.Path -ServerName $Name), $pf.Key, $plainPassword, $settings.Backup.HelperImage | Out-Null
+            }
+            if ($plainToken) {
+                $tf = $gameProfile.LoginTokenFile
+                Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.SetConfigLine -ArgumentList $volumeName,
+                    (Expand-GsmProfileValue -Value $tf.Path -ServerName $Name), $tf.Key, $plainToken, $settings.Backup.HelperImage | Out-Null
+            }
+            $hasCheats = [bool]($gameProfile.PSObject.Properties['CheatsFile'] -and $gameProfile.CheatsFile)
+            if ($Cheats -and $hasCheats) {
+                $cf = $gameProfile.CheatsFile
+                Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.SetConfigLine -ArgumentList $volumeName,
+                    (Expand-GsmProfileValue -Value $cf.Path -ServerName $Name), $cf.Key, '', $settings.Backup.HelperImage | Out-Null
+            }
+            $record = [ordered]@{
+                Name            = $Name
+                Game            = $Game
+                Host            = $HostName
+                Container       = $containerName
+                ContainerId     = $containerId
+                Volume          = $volumeName
+                Ports           = @($ports)
+                MemoryGB        = $MemoryGB
+                # Only whether there is a password: the password itself stays in the game's own config.
+            PasswordSet     = [bool]$plainPassword
+                Image           = $gameProfile.Image
+                AutosaveMinutes = $AutosaveMinutes
+                Backup          = [ordered]@{ IntervalMinutes = $BackupIntervalMinutes; Retention = $BackupRetention }
+                DesiredState    = 'Stopped'
+                RestartAttempts = @()
+                RecoveryFailed  = $false
+                LastRecoveredAt = $null
+                LastStartedBy   = $null
+                LastSaveAt      = $null
+                LastBackup      = $null
+                LastMonitorStatus = $null
+                ReadyForStart   = $null
+                # Only whether a token is set; the token itself stays in the server's own config file.
+                LoginTokenSet   = [bool]$plainToken
+                Cheats          = [bool]($Cheats -and $hasCheats)
+                CreatedAt       = (Get-Date).ToString('o')
+                CreatedBy       = Get-GsmAuditUser
+            }
+            Save-GsmServerRecord -Record $record
+        }
+        catch {
+            $err = $_.Exception.Message
+            try {
+                Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.RemoveContainer -ArgumentList $containerName, $volumeName, (-not $volumeExisted) | Out-Null
+            }
+            catch { Write-GsmLog -Level WARNING -Message "Opruimen na mislukte installatie mislukt: $($_.Exception.Message)" @log -Result 'Failed' }
+            Remove-GsmServerRecord -Name $Name
+            Write-GsmLog -Level ERROR -Message "Installatie van '$Name' mislukt: $err" @log -Result 'Failed'
+            throw "Installatie van '$Name' mislukt: $err"
+        }
     }
+    finally { $lock.Dispose() }
 
     Write-GsmLog -Message "Server '$Name' ($Game) aangemaakt op '$HostName' met poorten $portText" @log -Result 'Success'
 
@@ -401,8 +408,7 @@ function Set-GameServerLoginToken {
     else {
         Invoke-GsmOnSingleHost -GsmHost $gsmHost -ScriptBlock $script:HostScript.SetConfigLine -ArgumentList $rec.Volume, $path, $tf.Key, $plain, $helper | Out-Null
     }
-    $rec.LoginTokenSet = -not $Clear
-    Save-GsmServerRecord -Record $rec
+    $null = Update-GsmServerRecord -Name $Name -Property @{ LoginTokenSet = (-not $Clear) }
     $done = if ($Clear) { 'verwijderd' } else { 'ingesteld' }
     Write-GsmLog -Message "Steam login token $done voor '$Name'" @log -Result 'Success'
 
@@ -479,7 +485,7 @@ function Get-GameServerJoinInfo {
             Addresses        = @($addresses | ForEach-Object { "${_}:$($port.HostPort)" })
             Protocol         = $port.Protocol
             ServerCode       = $code
-            PasswordRequired = [bool]$rec.Password
+            PasswordRequired = [bool]$rec.PasswordSet
             LoginTokenSet    = [bool]$rec.LoginTokenSet
             LoginTokenValid  = if ($tokenProblem) { $false } elseif ($rec.LoginTokenSet -and $code) { $true } else { $null }
             Notes            = @($notes)

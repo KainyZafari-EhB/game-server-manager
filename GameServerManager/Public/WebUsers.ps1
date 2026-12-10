@@ -2,6 +2,9 @@
 # Passwords are never stored: only a salted PBKDF2-SHA256 hash.
 
 $script:PasswordIterations = 210000
+# Hashed against for unknown user names, so a login attempt takes as long whether or not the user
+# exists (otherwise the response time tells an attacker which user names are real).
+$script:DummySalt = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(16)
 
 function Get-GsmWebUserStore {
     $file = Get-GsmPath -Name Users
@@ -104,6 +107,9 @@ function Test-GsmWebCredential {
     if ($user -and $Password) {
         $hash = Get-GsmPasswordHash -Password $Password -Salt ([Convert]::FromBase64String($user.Salt)) -Iterations $user.Iterations
         $ok = Test-GsmBytesEqual -A $hash -B ([Convert]::FromBase64String($user.Hash))
+    }
+    elseif ($Password) {
+        $null = Get-GsmPasswordHash -Password $Password -Salt $script:DummySalt
     }
     # Record the person who tried to log in (not whoever used this runspace before).
     $previous = $script:GsmContext.AuditUser

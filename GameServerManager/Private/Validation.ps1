@@ -22,6 +22,40 @@ function Test-GsmGameProfile {
             $problems.Add("ontbrekende sleutel '$key'")
         }
     }
+    # The checks below matter most for profiles made with New-GameProfile, but apply to all.
+    if ($GameProfile['Id'] -and "$($GameProfile['Id'])" -cnotmatch '^[a-z0-9][a-z0-9-]{0,30}$') {
+        $problems.Add("Id '$($GameProfile['Id'])': gebruik 1-31 kleine letters, cijfers of '-'")
+    }
+    if ($GameProfile['DisplayName'] -and ("$($GameProfile['DisplayName'])".Length -gt 60 -or "$($GameProfile['DisplayName'])" -match '[\r\n]')) {
+        $problems.Add('DisplayName: maximaal 60 tekens, zonder nieuwe regel')
+    }
+    if ($GameProfile['Image'] -and -not (Test-GsmDockerImageName "$($GameProfile['Image'])")) {
+        $problems.Add("Image '$($GameProfile['Image'])' is geen geldige Docker-imagenaam (bv. itzg/minecraft-server:latest)")
+    }
+    if ($GameProfile['DataPath'] -and ("$($GameProfile['DataPath'])" -notmatch '^/[A-Za-z0-9._/-]*$' -or "$($GameProfile['DataPath'])" -match '\.\.')) {
+        $problems.Add("DataPath '$($GameProfile['DataPath'])' moet een absoluut pad in de container zijn (bv. /data)")
+    }
+    if ($GameProfile['ReadyPattern']) {
+        $patternProblem = Test-GsmRegexPattern "$($GameProfile['ReadyPattern'])"
+        if ($patternProblem) { $problems.Add("ReadyPattern: $patternProblem") }
+    }
+    if ($GameProfile['Environment']) {
+        if (-not ($GameProfile['Environment'] -is [System.Collections.IDictionary])) { $problems.Add('Environment moet een hashtable zijn') }
+        else {
+            foreach ($k in $GameProfile['Environment'].Keys) {
+                if ("$k" -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') { $problems.Add("Environment: ongeldige naam '$k'") }
+                if ("$($GameProfile['Environment'][$k])" -match '[\r\n]') { $problems.Add("Environment: waarde van '$k' mag geen nieuwe regel bevatten") }
+            }
+        }
+    }
+    $portNames = @()
+    foreach ($p in @($GameProfile['Ports'])) {
+        if ($null -eq $p) { continue }
+        if ("$($p.Name)" -cnotmatch '^[a-z0-9][a-z0-9-]{0,19}$') { $problems.Add("poort '$($p.Name)': naam moet uit kleine letters, cijfers of '-' bestaan") }
+        elseif ($p.Name -in $portNames) { $problems.Add("poort '$($p.Name)' komt twee keer voor") }
+        $portNames += $p.Name
+        if ([int]$p.ContainerPort -gt 65535 -or [int](Get-GsmOptional $p 'DefaultHostPort') -gt 65535) { $problems.Add("poort '$($p.Name)': poortnummer hoger dan 65535") }
+    }
     foreach ($p in @($GameProfile['Ports'])) {
         if ($null -eq $p) { continue }
         if ($p.Protocol -notin 'tcp', 'udp') { $problems.Add("poort '$($p.Name)': protocol moet tcp of udp zijn") }
@@ -97,12 +131,28 @@ function Test-GsmGameProfile {
     }
     if ($GameProfile['MinResources']) {
         foreach ($r in 'MemoryGB', 'CpuCores', 'DiskGB') {
-            if (-not $GameProfile.MinResources.ContainsKey($r)) { $problems.Add("MinResources mist '$r'") }
+            if (-not $GameProfile.MinResources.Contains($r)) { $problems.Add("MinResources mist '$r'") }
         }
     }
     , $problems
 }
 
+
+function Test-GsmDockerImageName {
+    # [registry[:port]/]name[/name...][:tag][@sha256:digest], e.g. itzg/minecraft-server:latest
+    param([string]$Name)
+    $Name.Length -le 255 -and
+    $Name -cmatch '^(?:[a-z0-9.-]+(?::\d+)?/)?[a-z0-9]+(?:[._-]+[a-z0-9]+)*(?:/[a-z0-9]+(?:[._-]+[a-z0-9]+)*)*(?::[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?(?:@sha256:[a-f0-9]{64})?$'
+}
+
+function Test-GsmRegexPattern {
+    # Returns $null for a usable pattern, otherwise the reason. Patterns run over server logs
+    # every monitor round, so keep them short.
+    param([string]$Pattern)
+    if ($Pattern.Length -gt 200) { return 'maximaal 200 tekens' }
+    try { $null = [regex]::new($Pattern); $null }
+    catch { "ongeldige reguliere expressie ($($_.Exception.InnerException.Message))" }
+}
 
 function Test-GsmServerName {
     param([string]$Name)

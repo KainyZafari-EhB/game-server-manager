@@ -76,7 +76,7 @@ function Move-GameServer {
         try {
             Copy-GsmBackupFile -Server $Name -FileName $backup.Name -FromHost $from -ToHost $DestinationHost | Out-Null
             $image = if (Get-GsmOptional $rec 'Image') { $rec.Image } else { $gameProfile.Image }
-            $spec = New-GsmContainerSpec -Name $Name -GameProfile $gameProfile -Ports $ports -MemoryGB ([int]$rec.MemoryGB) -Password (Get-GsmOptional $rec 'Password') -Image $image
+            $spec = New-GsmContainerSpec -Name $Name -GameProfile $gameProfile -Ports $ports -MemoryGB ([int]$rec.MemoryGB) -Password (Get-GsmServerPassword -Record $rec -GameProfile $gameProfile) -Image $image
             $created = $true
             $id = Invoke-GsmOnSingleHost -GsmHost $target -ScriptBlock $script:HostScript.CreateContainer -ArgumentList @(, $spec)
             Invoke-GsmOnSingleHost -GsmHost $target -ScriptBlock $script:HostScript.BackupRestore `
@@ -92,7 +92,7 @@ function Move-GameServer {
             # A copy of the back-ups on the destination itself does not help any more: the old host
             # takes over that role.
             if ((Get-GsmOptional $moved.Backup 'CopyToHost') -eq $DestinationHost) { $moved.Backup.CopyToHost = $from }
-            Save-GsmServerRecord -Record $moved
+            Set-GsmServerRecord -Record $moved
 
             Invoke-GsmServerAction -Name $Name -Action Start -ErrorAction Stop
             if (-not (Wait-GsmServerHealthy -Record (Get-GsmServerRecord -Name $Name) -GameProfile $gameProfile -TimeoutSeconds $timeout)) {
@@ -106,7 +106,7 @@ function Move-GameServer {
                 try { Invoke-GsmOnSingleHost -GsmHost $target -ScriptBlock $script:HostScript.RemoveContainer -ArgumentList (Get-GsmContainerName $Name), $rec.Volume, $true, $tags | Out-Null }
                 catch { Write-GsmLog -Level WARNING -Message "Opruimen op '$DestinationHost' mislukt: $($_.Exception.Message)" @log -Result 'Failed' }
             }
-            Save-GsmServerRecord -Record ($original | ConvertFrom-Json)
+            Set-GsmServerRecord -Record ($original | ConvertFrom-Json)
             if ($wasRunning) { Invoke-GsmServerAction -Name $Name -Action Start -ErrorAction Continue }
             Write-GsmLog -Level ERROR -Message "Verplaatsen van '$Name' naar '$DestinationHost' mislukt: $err. De server staat nog op '$from'." @log -Result 'Failed'
             throw "Verplaatsen van '$Name' naar '$DestinationHost' mislukt ($err). De server staat nog op '$from'$(if ($wasRunning) { ' en draait daar weer' })."

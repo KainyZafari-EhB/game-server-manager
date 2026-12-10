@@ -70,8 +70,7 @@ function Test-GameServerUpdate {
                 Write-GsmLog -Level WARNING -Message $message -HostName $rec.Host -Server $n -Action 'Update' -Result 'Available'
                 $check.NotifiedKey = $key
             }
-            $rec | Add-Member -NotePropertyName UpdateCheck -NotePropertyValue $check -Force
-            Save-GsmServerRecord -Record $rec
+            $null = Update-GsmServerRecord -Name $n -Property @{ UpdateCheck = $check }
 
             [pscustomobject]@{
                 PSTypeName      = 'Gsm.UpdateCheck'
@@ -182,13 +181,10 @@ function Update-GameServer {
                         }
                     }
                 }
-                $rec = Get-GsmServerRecord -Name $n
-                $rec.Image = $image
-                $rec.LastUpdate = [ordered]@{ At = (Get-Date).ToString('o'); From = $oldId; To = $new.Id; OldBuild = $result.OldBuild; NewBuild = $result.NewBuild
+                $lastUpdate = [ordered]@{ At = (Get-Date).ToString('o'); From = $oldId; To = $new.Id; OldBuild = $result.OldBuild; NewBuild = $result.NewBuild
                     Result = $(if ($gameError) { 'GameFailed' } else { 'Success' }); Error = $gameError }
                 # The check from before the update no longer holds.
-                $rec | Add-Member -NotePropertyName UpdateCheck -NotePropertyValue $null -Force
-                Save-GsmServerRecord -Record $rec
+                $null = Update-GsmServerRecord -Name $n -Property @{ Image = $image; LastUpdate = $lastUpdate; UpdateCheck = $null }
                 if (-not $wasRunning) { Invoke-GsmServerAction -Name $n -Action Stop -ErrorAction Continue }
                 if ($gameError) {
                     Write-GsmLog -Level ERROR -Message "Update van '$n': $gameError. De server draait met de vorige spelversie." @log -Result 'Failed'
@@ -208,9 +204,7 @@ function Update-GameServer {
 
             if (-not $newImage) {
                 # Same image: there is no older version to go back to. The world is in the back-up.
-                $rec = Get-GsmServerRecord -Name $n
-                $rec.LastUpdate = [ordered]@{ At = (Get-Date).ToString('o'); From = $oldId; To = $new.Id; Result = 'Failed'; Error = $why }
-                Save-GsmServerRecord -Record $rec
+                $null = Update-GsmServerRecord -Name $n -Property @{ LastUpdate = [ordered]@{ At = (Get-Date).ToString('o'); From = $oldId; To = $new.Id; Result = 'Failed'; Error = $why } }
                 $hint = if ($backup) { " De wereld van voor de update staat in back-up '$($backup.Name)'." } else { '' }
                 Write-GsmLog -Level ERROR -Message "Update van '$n' mislukt: $why.$hint" @log -Result 'Failed'
                 throw "Update van '$n' mislukt: $why.$hint"
@@ -228,9 +222,7 @@ function Update-GameServer {
                 Write-GsmLog -Level ERROR -Message "Terugzetten van '$n' mislukt: $($_.Exception.Message)" @log -Result 'RollbackFailed'
                 throw "Update van '$n' mislukt ($why) en terugzetten ook: $($_.Exception.Message)"
             }
-            $rec = Get-GsmServerRecord -Name $n
-            $rec.LastUpdate = [ordered]@{ At = (Get-Date).ToString('o'); From = $oldId; To = $new.Id; Result = 'RolledBack'; Error = $why }
-            Save-GsmServerRecord -Record $rec
+            $null = Update-GsmServerRecord -Name $n -Property @{ LastUpdate = [ordered]@{ At = (Get-Date).ToString('o'); From = $oldId; To = $new.Id; Result = 'RolledBack'; Error = $why } }
             Write-GsmLog -Level ERROR -Message "Update van '$n' mislukt ($why); vorige versie en wereld teruggezet" @log -Result 'RolledBack'
             throw "Update van '$n' mislukt ($why). De vorige versie en de wereld van voor de update zijn teruggezet."
         }

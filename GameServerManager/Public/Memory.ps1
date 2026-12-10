@@ -48,7 +48,7 @@ function Set-GameServerMemory {
     $log = @{ HostName = $rec.Host; Server = $Name; Action = 'Memory' }
     $old = $rec.MemoryGB
     $rec.MemoryGB = $MaxGB
-    Save-GsmServerRecord -Record $rec
+    $null = Update-GsmServerRecord -Name $Name -Property @{ MemoryGB = $MaxGB }
     $restarted = $false
     try {
         if ($running) { Stop-GameServer -Name $Name | Out-Null }

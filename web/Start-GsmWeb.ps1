@@ -8,10 +8,17 @@
     Login is required (users: Set-GsmWebUser). Every action is recorded in the audit trail
     with the logged-in user. A timer runs the scheduler (monitor, autosaves, backups,
     log rotation, daily report) every HealthCheckIntervalSeconds.
+.PARAMETER Https
+    Serve over HTTPS. Without -CertificatePath a self-signed certificate is generated (the browser
+    warns once). Use this whenever the interface is reachable from other devices: over plain HTTP
+    passwords and session cookies cross the network readable for anyone on it.
+    Can also be turned on for good in settings.json: Web.Https = true.
+.PARAMETER CertificatePath
+    Certificate file (.pfx, or .pem/.crt together with -CertificateKeyPath).
 .EXAMPLE
     Set-GsmWebUser -UserName kainy -Password (Read-Host -AsSecureString 'Wachtwoord')
     ./web/Start-GsmWeb.ps1                 # http://localhost:8765
-    ./web/Start-GsmWeb.ps1 -Address 0.0.0.0 -Port 8765   # reachable from other devices
+    ./web/Start-GsmWeb.ps1 -Address 0.0.0.0 -Https   # https://<this pc>:8765 from other devices
 #>
 # The browser sends the login and server passwords as plain form fields; they are turned into a
 # SecureString straight away and never stored or logged.
@@ -22,6 +29,9 @@
 param(
     [string]$Address,
     [int]$Port,
+    [switch]$Https,
+    [string]$CertificatePath,
+    [string]$CertificateKeyPath,
     [switch]$NoScheduler
 )
 $ErrorActionPreference = 'Stop'
@@ -37,6 +47,23 @@ $settings = Get-GsmSetting
 if (-not $Address) { $Address = $settings.Web.Address }
 if (-not $Port) { $Port = $settings.Web.Port }
 $interval = [math]::Max(10, [int]$settings.HealthCheckIntervalSeconds)
+$webSettings = $settings.Web
+if (-not $CertificatePath -and $webSettings['CertificatePath']) { $CertificatePath = $webSettings.CertificatePath }
+if (-not $CertificateKeyPath -and $webSettings['CertificateKeyPath']) { $CertificateKeyPath = $webSettings.CertificateKeyPath }
+$useHttps = $Https -or [bool]$webSettings['Https'] -or [bool]$CertificatePath
+
+$endpoint = @{ Address = $Address; Port = $Port; Protocol = 'Http' }
+if ($useHttps) {
+    $endpoint.Protocol = 'Https'
+    if ($CertificatePath) {
+        $endpoint.Certificate = $CertificatePath
+        if ($CertificateKeyPath) { $endpoint.CertificateKey = $CertificateKeyPath }
+    }
+    else { $endpoint.SelfSigned = $true }
+}
+elseif ($Address -notin 'localhost', '127.0.0.1', '::1') {
+    Write-Warning "De webinterface is bereikbaar op $Address via gewone HTTP: wachtwoorden gaan onversleuteld over het netwerk. Start met -Https."
+}
 
 # Stop with a clear message when another program already uses the port (also on IPv6 only).
 Import-Module $webModulePath -Force
@@ -54,14 +81,22 @@ if (-not (Test-Path $secretFile)) {
 $secret = (Get-Content -Path $secretFile -Raw).Trim()
 
 Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
-    Add-PodeEndpoint -Address $Address -Port $Port -Protocol Http
+    Add-PodeEndpoint @endpoint
     New-PodeLoggingMethod -Terminal | Enable-PodeErrorLogging
 
     Import-PodeModule -Path $modulePath
     Import-PodeModule -Path $webModulePath
 
-    Enable-PodeSessionMiddleware -Secret $secret -Duration 7200 -Extend
+    # HttpOnly: scripts on the page cannot read the session cookie. Secure: only sent over HTTPS.
+    Enable-PodeSessionMiddleware -Secret $secret -Duration 7200 -Extend -HttpOnly -Secure:$useHttps
     Enable-PodeCsrfMiddleware
+
+    # Brute-force protection: at most 10 login attempts per minute per IP address (then HTTP 429).
+    Add-PodeLimitRateRule -Name 'login' -Limit 10 -Duration 60000 -Component @(
+        New-PodeLimitIPComponent
+        New-PodeLimitRouteComponent -Path '/login'
+        New-PodeLimitMethodComponent -Method Post
+    )
 
     New-PodeAuthScheme -Form | Add-PodeAuth -Name 'Login' -FailureUrl '/login' -SuccessUrl '/' -ScriptBlock {
         param($username, $password)
@@ -137,10 +172,13 @@ Start-PodeServer -Threads 4 -RootPath $PSScriptRoot -ScriptBlock {
             $cht = if ($_.PSObject.Properties['CheatsFile'] -and $_.CheatsFile) { '1' } else { '0' }
             $port = @($_.Ports)[0]
             $checked = if ($first) { ' checked' } else { '' }; $first = $false
+            # Own profiles may leave out the texts.
+            $join = if ($_.PSObject.Properties['JoinHint']) { $_.JoinHint } else { '' }
+            $desc = if ($_.PSObject.Properties['Description']) { $_.Description } else { '' }
             $mem = if ($_.MinResources) { "Minstens $(E $_.MinResources.MemoryGB) GB geheugen &middot; $(E $_.MinResources.DiskGB) GB schijfruimte" } else { '' }
             @"
-<label class="choice"><input type="radio" name="game" value="$(E $_.Id)"$checked data-name="$(E $_.DisplayName)" data-password="$pw" data-token="$tok" data-cheats="$cht" data-port="$(E $port.DefaultHostPort)/$(E $port.Protocol)" data-join="$(E $_.JoinHint)">
-<span class="choice-title">$(E $_.DisplayName)</span><span class="hint">$(E $_.Description)</span><span class="hint">$mem</span></label>
+<label class="choice"><input type="radio" name="game" value="$(E $_.Id)"$checked data-name="$(E $_.DisplayName)" data-password="$pw" data-token="$tok" data-cheats="$cht" data-port="$(E $port.DefaultHostPort)/$(E $port.Protocol)" data-join="$(E $join)">
+<span class="choice-title">$(E $_.DisplayName)</span><span class="hint">$(E $desc)</span><span class="hint">$mem</span></label>
 "@
         }) -join ''
         # Only ask "which computer" when there is a choice.
@@ -246,7 +284,11 @@ form.addEventListener('input', update); form.addEventListener('change', update);
             BackupRetention = [math]::Max(1, [int]"0$($d['retention'])")
         }
         if ("$($d['memory'])") { $params.MemoryGB = [int]$d['memory'] }
-        if ("$($d['port'])") { $params.Port = @{ game = [int]$d['port'] } }
+        if ("$($d['port'])") {
+            # The port field sets the game's main (first) port, whatever the profile calls it.
+            $mainPort = @((Get-GameProfile -Id $params.Game).Ports)[0].Name
+            $params.Port = @{ $mainPort = [int]$d['port'] }
+        }
         if ("$($d['password'])") { $params.Password = ConvertTo-SecureString -String "$($d['password'])" -AsPlainText -Force }
         if ("$($d['cheats'])" -eq '1') { $params.Cheats = $true }
         if ("$($d['loginToken'])".Trim()) { $params.LoginToken = ConvertTo-SecureString -String "$($d['loginToken'])".Trim() -AsPlainText -Force }
@@ -690,6 +732,108 @@ De server herstart en toont daarna een vaste Server Code.</li>
 </section>
 "@
         Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title 'Steam login token (GSLT)' -Body $body)
+    }
+
+    # --- Games (own game profiles) -----------------------------------------------------
+    Add-PodeRoute -Method Get -Path '/games' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $rows = foreach ($g in @(Get-GameProfile)) {
+            $port = (@($g.Ports) | ForEach-Object { "$($_.ContainerPort)/$($_.Protocol)" }) -join ', '
+            $kind = if ($g.BuiltIn) { '<span class="muted">Ingebouwd</span>' } else { 'Eigen' }
+            "<tr><td data-label=`"Game`"><a href=`"/games/$([uri]::EscapeDataString($g.Id))`">$(E $g.DisplayName)</a></td><td data-label=`"Id`">$(E $g.Id)</td><td data-label=`"Image`">$(E $g.Image)</td><td data-label=`"Poorten`">$(E $port)</td><td data-label=`"Soort`">$kind</td></tr>"
+        }
+        $body = @"
+<section><table class="cards"><thead><tr><th>Game</th><th>Id</th><th>Image</th><th>Poorten</th><th>Soort</th></tr></thead><tbody>$($rows -join '')</tbody></table></section>
+<section><h2>Eigen game toevoegen</h2>
+<p class="hint">Elke game met een Docker-image kan. Na het toevoegen kun je hem testen en staat hij bij "Nieuwe server".</p>
+$(Get-GsmGameFormHtml)</section>
+"@
+        Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title 'Games' -Body $body -Active '/games')
+    }
+
+    Add-PodeRoute -Method Post -Path '/games' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $d = $WebEvent.Data
+        $id = "$($d['id'])"
+        $ports = @("game $("$($d['port'])".Trim())/$($d['protocol'])") + @("$($d['extraPorts'])" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        $params = @{
+            Id = $id; DisplayName = "$($d['displayName'])"; Image = "$($d['image'])"; DataPath = "$($d['dataPath'])"
+            Port = $ports
+            MinMemoryGB = [math]::Max(1, [int]"0$($d['minMemory'])"); MinCpuCores = [math]::Max(1, [int]"0$($d['minCpu'])"); MinDiskGB = [math]::Max(1, [int]"0$($d['minDisk'])")
+            StartupTimeoutSeconds = [math]::Min(7200, [math]::Max(60, 60 * [int]"0$($d['startupMinutes'])"))
+            Environment = @("$($d['environment'])" -split "`r?`n")
+            BackupPath = @("$($d['backupPaths'])" -split ',')
+            Description = "$($d['description'])"
+            JoinHint = if ("$($d['joinHint'])".Trim()) { "$($d['joinHint'])" } else { 'Spelers verbinden met het adres en de poort op de pagina van de server.' }
+            Force = ("$($d['replace'])" -eq '1')
+        }
+        if ("$($d['readyIsRegex'])" -eq '1') { $params.ReadyPattern = "$($d['ready'])" } else { $params.ReadyText = "$($d['ready'])" }
+        $saved = Invoke-GsmWebAction -Success "Game '$id' is opgeslagen. Test hem hieronder voor je er een server van maakt." -ScriptBlock { New-GameProfile @params -Confirm:$false }
+        if ($saved) { Move-PodeResponseUrl -Url "/games/$([uri]::EscapeDataString($id))" }
+        elseif ($params.Force) { Move-PodeResponseUrl -Url "/games/$([uri]::EscapeDataString($id))" }
+        else { Move-PodeResponseUrl -Url '/games' }
+    }
+
+    Add-PodeRoute -Method Get -Path '/games/:id' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $id = $WebEvent.Parameters['id']
+        try { $g = Get-GameProfile -Id $id } catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message; Move-PodeResponseUrl -Url '/games'; return }
+        $n = [uri]::EscapeDataString($id)
+        $ports = (@($g.Ports) | ForEach-Object { "$($_.Name) $($_.ContainerPort)/$($_.Protocol)" }) -join ', '
+        $hosts = (Get-GsmHost | ForEach-Object { "<option value=`"$(E $_.Name)`">$(E $_.Name)</option>" }) -join ''
+        $minutes = if ($g.PSObject.Properties['StartupTimeoutSeconds']) { [math]::Min(10, [math]::Ceiling($g.StartupTimeoutSeconds / 60)) } else { 5 }
+        $servers = @(try { Get-GameServer } catch { @() }) | Where-Object Game -eq $id
+        $manage = if ($g.BuiltIn) {
+            '<p class="hint">Ingebouwde game: kan niet bewerkt of verwijderd worden.</p>'
+        }
+        else {
+            $remove = if ($servers) { "<p class=`"hint`">Verwijderen kan pas als er geen servers meer van deze game zijn ($(E (($servers.Name) -join ', ')))</p>" }
+                      else { Get-GsmButtonHtml -Action "/games/$n/remove" -Label 'Game verwijderen' -Class 'danger' -ConfirmText "Game $id verwijderen?" }
+            "<section><h2>Bewerken</h2>$(Get-GsmGameFormHtml -GameProfile $g)</section><section><h2>Verwijderen</h2>$remove</section>"
+        }
+        $body = @"
+<section><table>
+<tr><th>Naam</th><td>$(E $g.DisplayName)</td></tr><tr><th>Image</th><td>$(E $g.Image)</td></tr>
+<tr><th>Datamap</th><td>$(E $g.DataPath)</td></tr><tr><th>Poorten</th><td>$(E $ports)</td></tr>
+<tr><th>Minimum</th><td>$(E $g.MinResources.MemoryGB) GB RAM &middot; $(E $g.MinResources.CpuCores) cores &middot; $(E $g.MinResources.DiskGB) GB schijf</td></tr>
+<tr><th>Klaar-regel (regex)</th><td><code>$(E $g.ReadyPattern)</code></td></tr>
+</table></section>
+<section><h2>Testen</h2>
+<p class="hint">Start de game even in een tijdelijke container en wacht op de klaar-regel. De container wordt daarna altijd verwijderd. De eerste keer wordt het image gedownload.</p>
+<form method="post" action="/games/$n/test">$(Get-GsmCsrfFieldHtml)<div class="grid">
+<div><label for="thost">Host</label><select id="thost" name="host">$hosts</select></div>
+<div><label for="tmin">Maximaal wachten (minuten)</label><input id="tmin" name="minutes" type="number" min="1" max="10" value="$minutes"></div>
+</div><p><button class="primary" data-busy="Bezig met testen...">Testen</button></p>
+<div class="busy-note flash info">Het image wordt gedownload en gestart. Laat deze pagina open.</div></form></section>
+$manage
+"@
+        Write-PodeHtmlResponse -Value (ConvertTo-GsmPage -Title "Game: $($g.DisplayName)" -Body $body -Active '/games')
+    }
+
+    Add-PodeRoute -Method Post -Path '/games/:id/test' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $id = $WebEvent.Parameters['id']
+        $minutes = [math]::Min(10, [math]::Max(1, [int]"0$($WebEvent.Data['minutes'])"))
+        try {
+            $r = Test-GameProfile -Id $id -HostName "$($WebEvent.Data['host'])" -TimeoutSeconds (60 * $minutes) -WarningAction SilentlyContinue
+            $verdict = switch ($r.Result) {
+                'Ready'   { "Gelukt: de klaar-regel verscheen na $($r.Seconds) s. Je kunt er nu een server van maken." }
+                'Timeout' { "De klaar-regel verscheen niet binnen $minutes min. Staat de juiste regel hieronder in de log? Pas dan de klaar-regel aan." }
+                default   { "De container stopte vanzelf (exitcode $($r.ExitCode)). Kijk in de log hieronder wat er misging (vaak een ontbrekende omgevingsvariabele)." }
+            }
+            $kind = if ($r.Result -eq 'Ready') { 'info' } else { 'error' }
+            Add-PodeFlashMessage -Name $kind -Message $verdict
+            Add-PodeFlashMessage -Name 'console' -Message ("Laatste logregels:`n" + (@($r.LogTail) -join "`n"))
+        }
+        catch { Add-PodeFlashMessage -Name 'error' -Message $_.Exception.Message }
+        Move-PodeResponseUrl -Url "/games/$([uri]::EscapeDataString($id))"
+    }
+
+    Add-PodeRoute -Method Post -Path '/games/:id/remove' -Authentication Login -ScriptBlock {
+        Initialize-GsmWebRequest
+        $id = $WebEvent.Parameters['id']
+        $ok = Invoke-GsmWebAction -Success "Game '$id' verwijderd." -ScriptBlock { Remove-GameProfile -Id $id -Confirm:$false; $true }
+        if ($ok) { Move-PodeResponseUrl -Url '/games' } else { Move-PodeResponseUrl -Url "/games/$([uri]::EscapeDataString($id))" }
     }
 
     # --- Hosts -------------------------------------------------------------------------
