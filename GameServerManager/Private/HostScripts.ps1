@@ -331,7 +331,7 @@ $script:HostScript.MonitorState = {
 # Removes the "Key ..." line from a config file inside the data volume (if present).
 $script:HostScript.RemoveConfigLine = {
     param([string]$Volume, [string]$Path, [string]$Key, [string]$HelperImage)
-    $sh = 'set -f; [ -f /data/$P ] || exit 0; grep -v ^$K /data/$P > /tmp/c; cat /tmp/c > /data/$P'
+    $sh = 'set -f; [ -f /data/$P ] || exit 0; grep -v -e ^$K\  -e ^$K\$ /data/$P > /tmp/c; cat /tmp/c > /data/$P'
     $out = & docker run --rm -v ($Volume + ':/data') -e ('P=' + $Path) -e ('K=' + $Key) $HelperImage sh -c $sh 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Configuratie aanpassen mislukt: $(($out | Out-String).Trim())" }
 }
@@ -367,7 +367,7 @@ $script:HostScript.Addresses = {
 # never interpreted by the shell; callers only allow values without spaces.
 $script:HostScript.SetConfigLine = {
     param([string]$Volume, [string]$Path, [string]$Key, [string]$Value, [string]$HelperImage)
-    $sh = 'set -f; mkdir -p /data/$(dirname $P) && touch /data/$P && grep -v ^$K /data/$P > /tmp/c; echo $K $V >> /tmp/c && cat /tmp/c > /data/$P && chmod 666 /data/$P'
+    $sh = 'set -f; mkdir -p /data/$(dirname $P) && touch /data/$P && grep -v -e ^$K\  -e ^$K\$ /data/$P > /tmp/c; echo $K $V >> /tmp/c && cat /tmp/c > /data/$P && chmod 666 /data/$P'
     $out = & docker run --rm -v ($Volume + ':/data') -e ('P=' + $Path) -e ('K=' + $Key) -e ('V=' + $Value) $HelperImage sh -c $sh 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Configuratie schrijven mislukt: $(($out | Out-String).Trim())" }
 }
@@ -446,6 +446,62 @@ $script:HostScript.ContainerImage = {
     $id = & docker inspect -f '{{.Image}}' $Container 2>&1
     if ($LASTEXITCODE -ne 0) { return $null }
     "$id".Trim()
+}
+
+# --- Profile test --------------------------------------------------------------
+# Starts a game image in a throwaway container (no published ports, anonymous volume) and
+# waits until the ready line appears, the container exits, or the timeout passes. Always
+# removes the container. Returns the last log lines so the user can pick the right ready line.
+# Spec: ContainerName, Image, Environment, Entrypoint, Command.
+$script:HostScript.ProfileTest = {
+    param($Spec, [string]$ReadyPattern, [int]$TimeoutSeconds)
+    $name = $Spec.ContainerName
+    & docker rm -f -v $name 2>&1 | Out-Null
+    $pull = & docker pull $Spec.Image 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "docker pull $($Spec.Image) mislukt: $(($pull | Out-String).Trim())" }
+
+    $a = @('run', '-d', '--name', $name, '--label', 'gsm.profiletest=true')
+    foreach ($k in $Spec.Environment.Keys) { $a += @('-e', ($k + '=' + $Spec.Environment[$k])) }
+    if ($Spec.Entrypoint) { $a += @('--entrypoint', $Spec.Entrypoint) }
+    $a += $Spec.Image
+    if ($Spec.Command) { $a += @($Spec.Command) }
+    $out = & docker @a 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Testcontainer starten mislukt: $(($out | Out-String).Trim())" }
+
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $result = 'Timeout'
+    $exitCode = $null
+    $logs = ''
+    try {
+        while ($sw.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+            Start-Sleep -Seconds 3
+            $logs = & docker logs $name 2>&1 | Out-String
+            if ([regex]::IsMatch($logs, $ReadyPattern)) { $result = 'Ready'; break }
+            $running = & docker inspect -f '{{.State.Running}}' $name 2>&1
+            if ("$running".Trim() -ne 'true') {
+                $result = 'Exited'
+                $exitCode = [int]("$(& docker inspect -f '{{.State.ExitCode}}' $name 2>&1)".Trim())
+                $logs = & docker logs $name 2>&1 | Out-String
+                if ([regex]::IsMatch($logs, $ReadyPattern)) { $result = 'Ready' }
+                break
+            }
+        }
+    }
+    finally { & docker rm -f -v $name 2>&1 | Out-Null }
+
+    # Strip terminal colour codes so the user sees (and can copy) the plain text.
+    $esc = [char]27
+    $lines = @($logs -split "`r?`n" | ForEach-Object { ("$_" -replace "$esc\[[0-9;?]*[A-Za-z]", '').TrimEnd() } | Where-Object { $_ })
+    [pscustomobject]@{ Result = $result; Seconds = [int]$sw.Elapsed.TotalSeconds; ExitCode = $exitCode; LogTail = @($lines | Select-Object -Last 30) }
+}
+
+# The value of one environment variable of a container ($null when it has none or does not exist).
+$script:HostScript.ContainerEnv = {
+    param([string]$Container, [string]$Name)
+    $lines = & docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $Container 2>&1
+    if ($LASTEXITCODE -ne 0) { return $null }
+    foreach ($l in $lines) { if ("$l".StartsWith($Name + '=')) { return "$l".Substring($Name.Length + 1) } }
+    $null
 }
 
 # Pulls the newest version of an image and returns its id. An image that cannot be pulled but

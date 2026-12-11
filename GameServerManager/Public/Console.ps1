@@ -47,8 +47,7 @@ function Save-GameServer {
             if (-not $saveCommand) { throw "Game '$($rec.Game)' heeft geen save-commando." }
             if (-not $PSCmdlet.ShouldProcess($n, 'Save')) { continue }
             Send-GameServerCommand -Name $n -Command $saveCommand -Confirm:$false | Out-Null
-            $rec.LastSaveAt = (Get-Date).ToString('o')
-            Save-GsmServerRecord -Record $rec
+            $null = Update-GsmServerRecord -Name $n -Property @{ LastSaveAt = (Get-Date).ToString('o') }
         }
     }
 }

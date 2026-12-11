@@ -12,7 +12,7 @@
         # Hosts
         'Get-GsmHost', 'Add-GsmHost', 'Remove-GsmHost', 'Test-GsmHost', 'Get-GsmHostResource'
         # Game profiles
-        'Get-GameProfile'
+        'Get-GameProfile', 'New-GameProfile', 'Remove-GameProfile', 'Test-GameProfile'
         # Servers
         'New-GameServer', 'Get-GameServer', 'Start-GameServer', 'Stop-GameServer', 'Remove-GameServer',
         'Test-GameServerHealth', 'Test-GameServerQuery', 'Get-GameServerUsage', 'Set-GameServerLoginToken', 'Get-GameServerJoinInfo', 'Send-GameServerCommand', 'Save-GameServer', 'Get-GameServerOutput'

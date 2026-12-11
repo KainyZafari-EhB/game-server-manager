@@ -1,3 +1,9 @@
+$script:ProfileCache = $null
+
+function Get-GsmBuiltInProfileFolder {
+    (Get-Item -LiteralPath (Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'Profiles')).FullName
+}
+
 function Get-GameProfile {
     <#
     .SYNOPSIS
@@ -10,11 +16,16 @@ function Get-GameProfile {
     [CmdletBinding()]
     param([string]$Id)
 
-    $folders = @((Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'Profiles'), (Get-GsmPath -Name Profiles))
-    $profiles = [ordered]@{}
-    foreach ($folder in $folders) {
-        if (-not (Test-Path $folder)) { continue }
-        foreach ($file in Get-ChildItem -Path $folder -Filter '*.psd1' -File) {
+    $builtInFolder = Get-GsmBuiltInProfileFolder
+    $folders = @($builtInFolder, (Get-GsmPath -Name Profiles))
+    $files = @(foreach ($folder in $folders) {
+            if (Test-Path $folder) { Get-ChildItem -Path $folder -Filter '*.psd1' -File }
+        })
+    # Parsed once and kept until a profile file is added, removed or changed.
+    $key = ($files | ForEach-Object { '{0}|{1}|{2}' -f $_.FullName, $_.LastWriteTimeUtc.Ticks, $_.Length }) -join ';'
+    if (-not $script:ProfileCache -or $script:ProfileCache.Key -ne $key) {
+        $loaded = [ordered]@{}
+        foreach ($file in $files) {
             try {
                 $data = Import-PowerShellDataFile -Path $file.FullName
             }
@@ -28,9 +39,13 @@ function Get-GameProfile {
                 continue
             }
             $data.Source = $file.FullName
-            $profiles[$data.Id] = [pscustomobject]$data
+            # BuiltIn: ships with the module. Own profiles (also ones that override a built-in Id) can be removed.
+            $data.BuiltIn = ($file.DirectoryName -eq $builtInFolder)
+            $loaded[$data.Id] = [pscustomobject]$data
         }
+        $script:ProfileCache = @{ Key = $key; Profiles = $loaded }
     }
+    $profiles = $script:ProfileCache.Profiles
 
     if ($Id) {
         if (-not $profiles.Contains($Id)) {

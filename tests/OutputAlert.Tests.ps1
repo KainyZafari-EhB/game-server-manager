@@ -155,6 +155,15 @@ Describe 'Invoke-GameServerMonitor with output alerts' {
         $sinceAsked | Should -HaveCount 0
         @(Get-GsmLog -Server 'mc' | Where-Object action -eq 'Output') | Should -HaveCount 0
     }
+    It 'skips games without OutputAlerts (Factorio) instead of failing the monitor round' {
+        InModuleScope GameServerManager {
+            Save-GsmServerRecord -Record ([ordered]@{ Name = 'fa'; Game = 'factorio'; Host = 'local'; Container = 'gsm-mc'; Ports = @(); DesiredState = 'Running' })
+            Remove-GsmServerRecord -Name 'mc'
+        }
+        $script:outLines = @("2026-12-09T10:30:21Z [Server thread/WARN]: Can't keep up! A")
+        { Invoke-GameServerMonitor -ErrorAction Stop | Out-Null } | Should -Not -Throw
+        $sinceAsked | Should -HaveCount 0
+    }
     It 'sends server warnings to Discord as their own events' {
         InModuleScope GameServerManager {
             (Get-GsmNotificationEvent -Entry @{ action = 'Output'; result = 'Warning' }).Title | Should -Be 'Waarschuwing van de server'

@@ -14,7 +14,8 @@ $script:DefaultSettings = [ordered]@{
     # Steam query (games with a Query in their profile): Unresponsive after WarnAfter unanswered
     # rounds in a row, restart after RestartAfter (0 = never restart).
     Query                      = [ordered]@{ WarnAfter = 2; RestartAfter = 5; TimeoutMilliseconds = 2000 }
-    Web                        = [ordered]@{ Address = 'localhost'; Port = 8765 }
+    # Https: $true = self-signed certificate, or set CertificatePath (+ CertificateKeyPath for PEM).
+    Web                        = [ordered]@{ Address = 'localhost'; Port = 8765; Https = $false; CertificatePath = ''; CertificateKeyPath = '' }
     # Backups are kept per host in this Docker volume; HelperImage runs tar.
     Backup                     = [ordered]@{ Volume = 'gsm-backups'; HelperImage = 'alpine:3.20' }
     Ssh                        = [ordered]@{ Options = [ordered]@{} }

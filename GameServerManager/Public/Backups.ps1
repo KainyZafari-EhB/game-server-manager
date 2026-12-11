@@ -67,8 +67,7 @@
             }
             catch {
                 $err = $_.Exception.Message
-                $rec.LastBackup = [ordered]@{ At = (Get-Date).ToString('o'); File = $file; SizeBytes = 0; Result = 'Failed'; Error = $err }
-                Save-GsmServerRecord -Record $rec
+                $null = Update-GsmServerRecord -Name $n -Property @{ LastBackup = [ordered]@{ At = (Get-Date).ToString('o'); File = $file; SizeBytes = 0; Result = 'Failed'; Error = $err } }
                 Write-GsmLog -Level ERROR -Message "Back-up van '$n' mislukt: $err" @log -Result 'Failed'
                 throw "Back-up van '$n' mislukt: $err"
             }
@@ -80,8 +79,7 @@
                 }
             }
 
-            $rec.LastBackup = [ordered]@{ At = (Get-Date).ToString('o'); File = $file; SizeBytes = $size; Result = 'Success'; Error = $null }
-            Save-GsmServerRecord -Record $rec
+            $null = Update-GsmServerRecord -Name $n -Property @{ LastBackup = [ordered]@{ At = (Get-Date).ToString('o'); File = $file; SizeBytes = $size; Result = 'Success'; Error = $null } }
             Write-GsmLog -Message "Back-up '$file' gemaakt ($([math]::Round($size / 1MB, 1)) MB)" @log -Result 'Success'
 
             if (-not $NoPrune) {
@@ -197,8 +195,7 @@ function Set-GameServerBackup {
             $b.CopyToHost = if ($CopyToHost) { $CopyToHost } else { $null }
         }
         if (-not $PSCmdlet.ShouldProcess($Name, 'Back-up-instellingen aanpassen')) { return }
-        $rec.Backup = $b
-        Save-GsmServerRecord -Record $rec
+        $null = Update-GsmServerRecord -Name $Name -Property @{ Backup = $b }
         $copyText = if ($b.CopyToHost) { ", kopie naar '$($b.CopyToHost)'" } else { ', geen kopie' }
         Write-GsmLog -Message "Back-ups van '$Name': elke $($b.IntervalMinutes) min, $($b.Retention) bewaren$copyText" -HostName $rec.Host -Server $Name -Action 'SetBackup' -Result 'Success'
         [pscustomobject]$b
