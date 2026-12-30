@@ -217,7 +217,7 @@ Describe 'Health host script' {
             }
         }
     }
-    AfterAll { Remove-Item function:global:docker -ErrorAction SilentlyContinue; Remove-Variable FakeDockerArgs -Scope Global -ErrorAction SilentlyContinue }
+    AfterAll { Remove-Item function:docker; Remove-Variable FakeDockerArgs -Scope Global -ErrorAction SilentlyContinue }
 
     It 'finds the ready line also when the start time has 7 decimals' {
         $h = & $script:HS.Health 'gsm-ut' 'Loading level: 100%'

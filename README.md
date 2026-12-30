@@ -5,6 +5,10 @@ Docker-containers beheert over meerdere hosts, met een webinterface. Een technis
 staat in [docs/GUIDE.md](docs/GUIDE.md). Vak: System Automation & Scripting. Het projectvoorstel beschrijft wat er gebouwd moest worden;
 hieronder staat waar elk onderdeel zit en hoe je het test.
 
+**Documentatie:** [analyse](docs/analyse.md) · [ontwerpkeuzes en alternatieven](docs/ontwerpkeuzes.md) ·
+[bronnen en gebruik van AI](docs/bronnen.md) · [technische uitleg](docs/GUIDE.md) ·
+[Windows-host testen via WinRM](docs/windows-host-testen.md)
+
 ## Voor de beoordelaar: zo probeer je het uit (± 10 minuten)
 
 1. **Installeer** PowerShell 7.4 of nieuwer, en Docker (Docker Desktop op Windows/macOS).
@@ -74,7 +78,7 @@ Extra's uit het voorstel:
 
 - PowerShell 7.4+ op de control node (de machine waarop je de module draait)
 - Docker op elke host; de hosts hebben de module zelf niet nodig (Windows PowerShell 5.1 volstaat daar)
-- Remote hosts: PowerShell Remoting via WinRM (Windows) of SSH
+- Remote hosts: PowerShell Remoting via SSH, of via WinRM als de control node én de host Windows draaien
 - Modules: `Pode` (webinterface), en voor ontwikkeling `Pester` (5+) en `PSScriptAnalyzer`
 
 ## Snel starten
@@ -316,6 +320,7 @@ Getest met een echte speler: verbinden met een Unturned-server via het IP-adres 
 
 **Niet getest:**
 - Een Windows-host via WinRM, en de module op Windows. De hostscripts zijn wel op 5.1-compatibiliteit gecontroleerd.
+  Het stappenplan en de test staan klaar: [docs/windows-host-testen.md](docs/windows-host-testen.md).
 - Verbinden via internet met een geldige Steam login token en de Server Code (dat vraagt een eigen token).
 - Een item geven aan een echte speler (er was niemand online; de server kwam wel voorbij de cheats-controle).
 - De eenheid van de ban-duur bij Unturned (aangenomen: seconden).
