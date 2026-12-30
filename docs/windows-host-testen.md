@@ -1,7 +1,7 @@
 # Een echte Windows-host testen via WinRM
 
 **Stand: nog niet uitgevoerd.** De test staat klaar in `tests/Integration/WindowsHost.Integration.Tests.ps1`.
-Vul na afloop de tabel onderaan in.
+De resultaten komen onderaan.
 
 ## Wat je vooraf moet weten
 
@@ -105,10 +105,5 @@ Clear-Item WSMan:\localhost\Client\TrustedHosts
 
 ## Resultaat
 
-| | |
-|---|---|
-| Datum | ✏️ |
-| Beheercomputer (Windows-versie, PowerShell) | ✏️ |
-| Host (Windows-versie, Docker, soort VM) | ✏️ |
-| Geslaagde tests (van 9) | ✏️ |
-| Wat ging mis, en hoe opgelost | ✏️ |
+Nog niet uitgevoerd. Na de test komen hier de datum, de gebruikte Windows-, PowerShell- en Docker-versies, het aantal
+geslaagde tests (van 9) en wat er misging.

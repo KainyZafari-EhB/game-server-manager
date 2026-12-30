@@ -3,10 +3,39 @@
 Per keuze: het probleem, de alternatieven, wat het werd en wat het nadeel is.
 
 - **Deel 1** zijn keuzes die tijdens het bouwen veranderden, met de commit waarin je dat ziet.
-- **Deel 2** zijn keuzes van bij het begin.
+- **Deel 2** zijn keuzes die sinds hun invoering hetzelfde bleven.
 
-> ✏️ *Voor het indienen: de git-geschiedenis bewijst wat er veranderde, maar niet welke alternatieven ik zelf bekeek. Loop
-> de tabellen na (vooral deel 2), schrap wat ik niet overwogen heb en vul mijn eigen redenen aan.*
+**Hoe de alternatieven tot stand kwamen.** Ansible en de webframeworks vergeleek ik vooraf in mijn projectvoorstel, op
+papier. Daarna begon ik meteen te bouwen; wat ik onderweg veranderde, staat in de commits. De andere alternatieven zijn
+achteraf vergeleken, op basis van documentatie en met hulp van AI, om de keuzes te toetsen.
+
+# Overzicht: bekeken, uitgetest, weerhouden
+
+*Uitgetest* betekent: echt gebouwd of uitgevoerd, meestal met de commit erbij. *Vooraf* betekent: vergeleken in
+het projectvoorstel, niet uitgeprobeerd. *Achteraf* betekent: pas na het bouwen vergeleken, niet uitgeprobeerd.
+
+| Technologie | Voor | Uitgetest? | Weerhouden? | Waarom |
+|---|---|---|---|---|
+| Remoting via SSH | Hosts | Ja, tweede host (`489cd60`) | Ja | Werkt vanaf Windows en Linux |
+| Remoting via WinRM | Hosts | Nog niet op echte Windows | Ja | Standaard op Windows |
+| `docker context` | Hosts | Achteraf | Nee | Alleen Docker, geen RAM, schijf of poorten |
+| Ansible | Hosts | Vooraf | Nee | Neemt het kernwerk over; beheercomputer kan geen Windows zijn |
+| Docker | Servers | Ja | Ja | Eén image per game, schoon verwijderen |
+| Kubernetes | Servers | Nee, ik kende het wel | Nee | Te zwaar voor enkele pc's |
+| LinuxGSM | Servers | Achteraf | Nee | Alleen Linux |
+| Pterodactyl | Alles samen | Achteraf | Nee | Agent nodig, niet op Windows |
+| Harde geheugenlimiet | Geheugen | Ja (`f322e92`) | Nee (`96c55fc`) | Stopt de server bij de limiet |
+| Groeiende Java-heap | Geheugen | Ja (`96c55fc`) | Ja | Begint klein, geeft geheugen terug |
+| `--restart always` | Herstel | Achteraf | Nee | Verbergt crashes |
+| Eigen monitor | Herstel | Ja (`a782eae`) | Ja | Telt, beperkt en logt herstarts |
+| Steam-query (A2S) | Healthcheck | Ja (`1074692`) | Ja | Ziet ook een bevroren server |
+| `<datalist>` van de browser | Itemlijst | Ja (`6e3510f`) | Nee (`94dc020`) | Werkt slecht op veel gsm's |
+| Pode | Webinterface | Ja (`11a712e`) | Ja | PowerShell, roept de cmdlets rechtstreeks aan |
+| PowerShell Universal | Webinterface | Vooraf | Nee | Commercieel; gratis licentie niet voor productie |
+| Polaris | Webinterface | Vooraf | Nee | Gearchiveerd sinds 2020 |
+| .NET HttpListener | Webinterface | Vooraf | Nee | Routes, aanmelden en sessies zelf bouwen |
+| Node.js of ASP.NET | Webinterface | Vooraf | Nee | Logica buiten PowerShell |
+| SQLite | Opslag | Achteraf | Nee | Extra afhankelijkheid; bestanden volstaan |
 
 # Deel 1: keuzes die onderweg veranderden
 
@@ -20,8 +49,8 @@ Per keuze: het probleem, de alternatieven, wat het werd en wat het nadeel is.
 | Harde Docker-limiet (`--memory`) | Een server kan nooit te veel nemen | Bij de limiet beëindigt de kernel processen in de container ([Docker](https://docs.docker.com/engine/containers/resource_constraints/)) |
 | **Heap die groeit tot een maximum** | Klein begin, geeft geheugen terug | Werkt alleen voor Java-games |
 
-**Verloop.** Eerst bouwde ik de harde limiet (`f322e92`) en ik nam ze daarna terug (`96c55fc`): spelers hebben meer last
-van een server die plots stopt dan van een drukke server.
+**Verloop.** De harde limiet was mijn idee (`f322e92`). Daarna besefte ik dat ik liever heb dat een game wat meer geheugen
+gebruikt dan dat ze uitvalt, en ging de limiet er weer uit (`96c55fc`).
 
 **Nadeel.** Unturned en Factorio hebben geen bovengrens. Een geheugenlek daar kan de hele host raken.
 
@@ -50,8 +79,8 @@ poort in een profiel een andere volgen (`FollowsPort`), zodat een tweede server 
 
 ## 4. Knoppen in plaats van commando's typen
 
-De console was er eerst. Commando's met de juiste syntax en item-ID's bleken te moeilijk voor de doelgroep, dus kwamen er
-knoppen (`6e3510f`) die als data in het profiel staan. De itemlijst was eerst een `<datalist>` van de browser. Veel
+De console was er eerst. Ik besliste om er knoppen bij te zetten (`6e3510f`), zodat ook iemand zonder verstand van een
+terminal cheats kan gebruiken zonder commando's en item-ID's te typen. De knoppen staan als data in het profiel. De itemlijst was eerst een `<datalist>` van de browser. Veel
 gsm's tonen die slecht of niet, dus werd het een eigen zoeklijst (`94dc020`). Nadeel: meer eigen JavaScript om te
 onderhouden.
 
@@ -86,7 +115,7 @@ Opgelost in `2a7cb75`, samen met veld-per-veld bijwerken en een stop die eerst g
 Steam luistert op `[::1]:8080`. Browsers proberen voor `localhost` eerst IPv6 en kwamen dus bij Steam terecht. Sinds
 `571630a` is 8765 de standaard en controleert het script vooraf zowel IPv4 als IPv6.
 
-# Deel 2: keuzes van bij het begin
+# Deel 2: keuzes die bleven
 
 ## 8. Hosts aansturen: PowerShell Remoting
 
@@ -94,7 +123,7 @@ Steam luistert op `[::1]:8080`. Browsers proberen voor `localhost` eerst IPv6 en
 |---|---|---|
 | Docker op afstand (`docker context`) | Geen PowerShell op de host nodig | Alleen Docker: geen vrij RAM, schijf of gebruikte poorten. Zonder TLS of SSH is de toegang [onbeveiligd](https://docs.docker.com/engine/security/protect-access/) |
 | Eigen agent op elke host | Kan zelf bewaken als de beheercomputer uit staat | Op elke host installeren, updaten en beveiligen |
-| Ansible | Volwassen, veel modules | De beheercomputer kan geen Windows zijn |
+| Ansible (vooraf) | Volwassen, veel modules | Zou het kernwerk van dit project overnemen; de beheercomputer kan geen Windows zijn |
 | **PowerShell Remoting** | Standaard, met aanmelding; één manier voor SSH en WinRM | Scripts op de host moeten zelfstandig zijn en in 5.1 werken |
 
 **Gevolg.** Alle code voor de hosts staat in één bestand, `HostScripts.ps1`, en een test controleert dat ze geen
@@ -134,9 +163,14 @@ Een `.psd1`-profiel bevat alleen data. Factorio toonde dat het werkt: die game k
 
 | Alternatief | Voordeel | Nadeel |
 |---|---|---|
-| ASP.NET of Node.js met een API | Meer mogelijkheden | Een tweede taal en een extra laag boven de module |
-| Desktopvenster (WPF) | Geen webserver nodig | Alleen Windows, niet op een gsm |
+| PowerShell Universal | Kant-en-klaar platform in PowerShell | Commercieel; de gratis licentie is niet voor productie |
+| Polaris | Webframework voor PowerShell | Gearchiveerd sinds 2020 |
+| .NET HttpListener | Zit al in .NET | Te laag niveau: routes, aanmelden en sessies zelf bouwen |
+| Node.js of ASP.NET | Meer mogelijkheden | Logica buiten PowerShell |
 | **Pode** | PowerShell, dus elke route roept gewoon een cmdlet aan | Kleinere gemeenschap; HTML bouw ik zelf |
+
+Deze vergelijking komt uit mijn projectvoorstel. Pode heeft ook timers ingebouwd; die voeren de saves, back-ups en
+healthchecks uit.
 
 Regel: de webinterface heeft geen eigen logica. Alles wat in de browser kan, kan ook in PowerShell.
 
